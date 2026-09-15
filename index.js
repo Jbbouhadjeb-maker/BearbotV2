@@ -54,43 +54,31 @@ const KINGSHOT_CONFIG = {
 };
 
 // ===== CONFIG =====
-// Default to UTC; overridable per guild in config.json (any IANA timezone).
-const DEFAULT_TZ = "UTC";
+const {
+    DEFAULT_TZ,
+    TIME_REGEX,
+    DATE_REGEX,
+    MAX_EVENTS,
+    PRESET_EMOJIS,
+    TYPE_OPTIONS,
+    TYPE_LABEL,
+    LEAD_OPTIONS,
+    INTERVAL_OPTIONS,
+    DAY_OPTIONS,
+    DAY_SHORT
+} = require('./src/config/constants');
+const { zonedTimeToUtc, startDateParts, subtractLead } = require('./src/lib/time');
+const { firesInRange } = require('./src/domain/schedule');
+const { buildMessage, formatEventLine } = require('./src/domain/messages');
 
 // Guild-wide settings are shared; each guild owns a list of custom events.
 const DEFAULT_CONFIG = {
-    startDate: null,      // anchor used by interval-type events
+    startDate: null, // anchor used by interval-type events
     channelId: null,
     mentionRole: null,
     timezone: DEFAULT_TZ,
     events: []
 };
-
-const TIME_REGEX = /^([01]?\d|2[0-3]):[0-5]\d$/;
-const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-
-const MAX_EVENTS = 25; // Discord select menus allow at most 25 options.
-
-// Curated emoji set offered in the picker.
-const PRESET_EMOJIS = ['🐻', '⚔️', '🛡️', '🏰', '🐉', '🔥', '💎', '⭐', '🎯', '🏆', '⏰', '📅', '🎁', '💰', '🗡️', '🏹', '🛠️', '👑', '🚩', '🔔', '📢', '⚡', '🌟', '🎮'];
-
-const TYPE_OPTIONS = [
-    { value: 'daily', label: 'Daily', emoji: '📆', description: 'Every day at a set time' },
-    { value: 'interval', label: 'Interval cycle', emoji: '🔁', description: 'Every N hours from start date' },
-    { value: 'weekly', label: 'Weekly', emoji: '🗓️', description: 'On chosen weekday(s)' },
-    { value: 'once', label: 'One-time', emoji: '1️⃣', description: 'Fires once, then auto-removes' }
-];
-const TYPE_LABEL = { daily: 'Daily', interval: 'Interval', weekly: 'Weekly', once: 'One-time' };
-
-const LEAD_OPTIONS = [0, 5, 10, 15, 20, 30];
-const INTERVAL_OPTIONS = [6, 12, 24, 36, 48, 72];
-
-const DAY_OPTIONS = [
-    { value: '0', label: 'Sunday' }, { value: '1', label: 'Monday' }, { value: '2', label: 'Tuesday' },
-    { value: '3', label: 'Wednesday' }, { value: '4', label: 'Thursday' }, { value: '5', label: 'Friday' },
-    { value: '6', label: 'Saturday' }
-];
-const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 // ===== EVENT MODEL =====
 function newEvent(props = {}) {
@@ -112,52 +100,6 @@ function newEvent(props = {}) {
 
 function findEvent(config, id) {
     return (config.events || []).find(e => e.id === id);
-}
-
-// ===== TIMEZONE HELPERS =====
-// Offset (ms) between the given IANA timezone and UTC at a specific instant.
-function tzOffsetMs(date, tz) {
-    const dtf = new Intl.DateTimeFormat('en-US', {
-        timeZone: tz,
-        hour12: false,
-        year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', second: '2-digit'
-    });
-    const p = dtf.formatToParts(date).reduce((a, x) => (a[x.type] = x.value, a), {});
-    const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour === '24' ? 0 : p.hour, p.minute, p.second);
-    return asUTC - date.getTime();
-}
-
-// Build the UTC instant for a wall-clock time (y,mo,d,h,mi) in the given timezone.
-function zonedTimeToUtc(y, mo, d, h, mi, tz) {
-    const utcGuess = Date.UTC(y, mo, d, h, mi, 0);
-    const offset = tzOffsetMs(new Date(utcGuess), tz);
-    return new Date(utcGuess - offset);
-}
-
-// Calendar (y/mo/d) of an instant as seen in the given timezone.
-function dateParts(dateLike, tz) {
-    return new Intl.DateTimeFormat('en-US', {
-        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
-    }).formatToParts(new Date(dateLike))
-        .reduce((a, x) => (a[x.type] = Number(x.value), a), {});
-}
-
-// Resolve the interval anchor day (UTC y/mo/d) from config.startDate.
-// New format is a plain "YYYY-MM-DD" date; legacy ISO instants fall back to their UTC day.
-function startDateParts(startDate) {
-    if (!startDate) return null;
-    if (DATE_REGEX.test(startDate)) {
-        const [year, month, day] = startDate.split('-').map(Number);
-        return { year, month, day };
-    }
-    return dateParts(startDate, 'UTC');
-}
-
-// Wall-clock (hour,minute) shifted back by `lead` minutes, wrapped into a single day.
-function subtractLead(hour, minute, lead) {
-    let total = ((hour * 60 + minute - lead) % 1440 + 1440) % 1440;
-    return { hour: Math.floor(total / 60), minute: total % 60 };
 }
 
 // ===== LOAD / SAVE =====
@@ -189,8 +131,28 @@ function migrateGuildConfig(cfg) {
     if (Array.isArray(cfg.events)) return cfg;
 
     const events = [];
-    if (cfg.bear1) events.push(newEvent({ name: 'Bear Trap 1', emoji: '🐻', type: 'interval', time: cfg.bear1, intervalHours: 48, lead: 10 }));
-    if (cfg.bear2) events.push(newEvent({ name: 'Bear Trap 2', emoji: '🐻', type: 'interval', time: cfg.bear2, intervalHours: 48, lead: 10 }));
+    if (cfg.bear1)
+        events.push(
+            newEvent({
+                name: 'Bear Trap 1',
+                emoji: '🐻',
+                type: 'interval',
+                time: cfg.bear1,
+                intervalHours: 48,
+                lead: 10
+            })
+        );
+    if (cfg.bear2)
+        events.push(
+            newEvent({
+                name: 'Bear Trap 2',
+                emoji: '🐻',
+                type: 'interval',
+                time: cfg.bear2,
+                intervalHours: 48,
+                lead: 10
+            })
+        );
     if (cfg.arena) events.push(newEvent({ name: 'Arena', emoji: '⚔️', type: 'daily', time: '23:50', lead: 0 }));
 
     cfg.events = events;
@@ -201,7 +163,7 @@ function migrateGuildConfig(cfg) {
 }
 
 function getGuildConfig(allConfig, guildId) {
-    if (!allConfig[guildId] || typeof allConfig[guildId] !== "object") {
+    if (!allConfig[guildId] || typeof allConfig[guildId] !== 'object') {
         allConfig[guildId] = { ...DEFAULT_CONFIG, events: [] };
     }
     return migrateGuildConfig(allConfig[guildId]);
@@ -231,20 +193,11 @@ function clearJobs(guildId) {
 }
 
 function getMention(config) {
-    return config.mentionRole ? `<@&${config.mentionRole}>` : "@everyone";
-}
-
-function buildMessage(ev) {
-    // Custom messages get the event title above the text, but no countdown — a
-    // custom message may just be a general reminder, not an event timing notice.
-    if (ev.message && ev.message.trim()) return `${ev.emoji} **${ev.name}**\n${ev.message.trim()}`;
-    const lead = Number(ev.lead) || 0;
-    const when = lead > 0 ? `in ${lead} minutes` : 'NOW';
-    return `${ev.emoji} **${ev.name} ${when}** ⏰`;
+    return config.mentionRole ? `<@&${config.mentionRole}>` : '@everyone';
 }
 
 function scheduleJobs(guildId, config) {
-    if (!config || typeof config !== "object") return;
+    if (!config || typeof config !== 'object') return;
 
     clearJobs(guildId);
     jobs[guildId] = [];
@@ -256,8 +209,9 @@ function scheduleJobs(guildId, config) {
 
     const tz = config.timezone || DEFAULT_TZ;
 
-    const send = (msg) => {
-        client.channels.fetch(config.channelId)
+    const send = msg => {
+        client.channels
+            .fetch(config.channelId)
             .then(c => {
                 log(`📤 [${guildId}] sending to #${c.name || config.channelId}: ${msg}`);
                 return c.send(`${getMention(config)} ${msg}`);
@@ -265,7 +219,7 @@ function scheduleJobs(guildId, config) {
             .catch(err => log(`❌ [${guildId}] failed to send message:`, err));
     };
 
-    for (const ev of (config.events || [])) {
+    for (const ev of config.events || []) {
         if (ev.enabled === false) continue;
         if (!TIME_REGEX.test(ev.time)) {
             log(`⚠️  [${guildId}] skipping "${ev.name}" — invalid time ${ev.time}`);
@@ -288,9 +242,10 @@ function scheduleJobs(guildId, config) {
             });
             if (job) {
                 jobs[guildId].push({ ev, job });
-                log(`📅 [${guildId}] scheduled "${ev.name}" daily ${ev.time} (reminder ${rm.hour}:${String(rm.minute).padStart(2, '0')} ${tz})`);
+                log(
+                    `📅 [${guildId}] scheduled "${ev.name}" daily ${ev.time} (reminder ${rm.hour}:${String(rm.minute).padStart(2, '0')} ${tz})`
+                );
             }
-
         } else if (ev.type === 'weekly') {
             if (!ev.days || !ev.days.length) {
                 log(`⚠️  [${guildId}] skipping "${ev.name}" — weekly with no days`);
@@ -311,9 +266,10 @@ function scheduleJobs(guildId, config) {
             });
             if (job) {
                 jobs[guildId].push({ ev, job });
-                log(`📅 [${guildId}] scheduled "${ev.name}" weekly ${ev.days.map(d => DAY_SHORT[d]).join('/')} ${ev.time} ${tz}`);
+                log(
+                    `📅 [${guildId}] scheduled "${ev.name}" weekly ${ev.days.map(d => DAY_SHORT[d]).join('/')} ${ev.time} ${tz}`
+                );
             }
-
         } else if (ev.type === 'interval') {
             if (!config.startDate) {
                 log(`⚠️  [${guildId}] skipping "${ev.name}" — interval needs a start date`);
@@ -336,9 +292,10 @@ function scheduleJobs(guildId, config) {
             });
             if (job) {
                 jobs[guildId].push({ ev, job });
-                log(`📅 [${guildId}] scheduled "${ev.name}" every ${intervalHours}h @ ${ev.time} ${tz} — next: ${next.toISOString()}`);
+                log(
+                    `📅 [${guildId}] scheduled "${ev.name}" every ${intervalHours}h @ ${ev.time} ${tz} — next: ${next.toISOString()}`
+                );
             }
-
         } else if (ev.type === 'once') {
             if (!ev.date || !DATE_REGEX.test(ev.date)) {
                 log(`⚠️  [${guildId}] skipping "${ev.name}" — one-time needs a valid date`);
@@ -365,7 +322,9 @@ function scheduleJobs(guildId, config) {
             });
             if (job) {
                 jobs[guildId].push({ ev, job });
-                log(`📅 [${guildId}] scheduled "${ev.name}" once ${ev.date} ${ev.time} ${tz} — fires: ${fire.toISOString()}`);
+                log(
+                    `📅 [${guildId}] scheduled "${ev.name}" once ${ev.date} ${ev.time} ${tz} — fires: ${fire.toISOString()}`
+                );
             }
         }
     }
@@ -374,19 +333,6 @@ function scheduleJobs(guildId, config) {
 }
 
 // ===== PANEL =====
-function formatEventLine(ev) {
-    const lead = Number(ev.lead) || 0;
-    const leadStr = lead > 0 ? `${lead}m before` : 'on time';
-    let sched;
-    if (ev.type === 'daily') sched = `daily ${ev.time}`;
-    else if (ev.type === 'interval') sched = `every ${ev.intervalHours || 48}h @ ${ev.time}`;
-    else if (ev.type === 'weekly') sched = `${(ev.days || []).map(d => DAY_SHORT[d]).join('/') || 'no days'} ${ev.time}`;
-    else sched = `once ${ev.date || 'no date'} ${ev.time}`;
-    const off = ev.enabled === false ? ' _(disabled)_' : '';
-    const custom = ev.message ? ' 💬' : '';
-    return `${ev.emoji} **${ev.name}** — ${sched}, ${leadStr}${off}${custom}`;
-}
-
 function getPanel(config) {
     const events = config.events || [];
     const list = events.length
@@ -394,16 +340,16 @@ function getPanel(config) {
         : '_No events yet. Click **➕ Add Event** to create one._';
 
     const embed = new EmbedBuilder()
-        .setTitle("⚙️ Bot Configuration Panel")
-        .setColor(0x5865F2)
+        .setTitle('⚙️ Bot Configuration Panel')
+        .setColor(0x5865f2)
         .setDescription(`**Events (${events.length}/${MAX_EVENTS})**\n${list}`)
         .addFields(
-            { name: "📢 Channel", value: config.channelId ? `<#${config.channelId}>` : "Not set", inline: true },
-            { name: "🏷️ Role", value: config.mentionRole ? `<@&${config.mentionRole}>` : "@everyone", inline: true },
-            { name: "🌐 Timezone", value: config.timezone || DEFAULT_TZ, inline: true },
+            { name: '📢 Channel', value: config.channelId ? `<#${config.channelId}>` : 'Not set', inline: true },
+            { name: '🏷️ Role', value: config.mentionRole ? `<@&${config.mentionRole}>` : '@everyone', inline: true },
+            { name: '🌐 Timezone', value: config.timezone || DEFAULT_TZ, inline: true },
             {
-                name: "📅 Start Date (interval anchor)",
-                value: config.startDate ? `${String(config.startDate).slice(0, 10)} (UTC)` : "Not set"
+                name: '📅 Start Date (interval anchor)',
+                value: config.startDate ? `${String(config.startDate).slice(0, 10)} (UTC)` : 'Not set'
             }
         );
 
@@ -411,14 +357,38 @@ function getPanel(config) {
         embeds: [embed],
         components: [
             new ActionRowBuilder().addComponents(
-                new ButtonBuilder().setCustomId('evt_add').setLabel('Add Event').setEmoji('➕').setStyle(ButtonStyle.Success),
-                new ButtonBuilder().setCustomId('evt_edit').setLabel('Edit Event').setEmoji('✏️').setStyle(ButtonStyle.Primary),
-                new ButtonBuilder().setCustomId('evt_remove').setLabel('Remove Event').setEmoji('🗑️').setStyle(ButtonStyle.Danger)
+                new ButtonBuilder()
+                    .setCustomId('evt_add')
+                    .setLabel('Add Event')
+                    .setEmoji('➕')
+                    .setStyle(ButtonStyle.Success),
+                new ButtonBuilder()
+                    .setCustomId('evt_edit')
+                    .setLabel('Edit Event')
+                    .setEmoji('✏️')
+                    .setStyle(ButtonStyle.Primary),
+                new ButtonBuilder()
+                    .setCustomId('evt_remove')
+                    .setLabel('Remove Event')
+                    .setEmoji('🗑️')
+                    .setStyle(ButtonStyle.Danger)
             ),
             new ActionRowBuilder().addComponents(
-                new ButtonBuilder().setCustomId('set_channel').setLabel('Channel').setEmoji('📢').setStyle(ButtonStyle.Secondary),
-                new ButtonBuilder().setCustomId('set_role').setLabel('Role').setEmoji('🏷️').setStyle(ButtonStyle.Secondary),
-                new ButtonBuilder().setCustomId('set_start').setLabel('Start Date').setEmoji('📅').setStyle(ButtonStyle.Secondary)
+                new ButtonBuilder()
+                    .setCustomId('set_channel')
+                    .setLabel('Channel')
+                    .setEmoji('📢')
+                    .setStyle(ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('set_role')
+                    .setLabel('Role')
+                    .setEmoji('🏷️')
+                    .setStyle(ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('set_start')
+                    .setLabel('Start Date')
+                    .setEmoji('📅')
+                    .setStyle(ButtonStyle.Secondary)
             )
         ]
     };
@@ -429,64 +399,112 @@ function getPanel(config) {
 function getEventEditPanel(ev) {
     const rows = [];
 
-    rows.push(new ActionRowBuilder().addComponents(
-        new StringSelectMenuBuilder()
-            .setCustomId(`evt:${ev.id}:type`)
-            .setPlaceholder(`Type: ${TYPE_LABEL[ev.type]}`)
-            .addOptions(TYPE_OPTIONS.map(o => ({
-                label: o.label, value: o.value, description: o.description, emoji: o.emoji, default: o.value === ev.type
-            })))
-    ));
+    rows.push(
+        new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId(`evt:${ev.id}:type`)
+                .setPlaceholder(`Type: ${TYPE_LABEL[ev.type]}`)
+                .addOptions(
+                    TYPE_OPTIONS.map(o => ({
+                        label: o.label,
+                        value: o.value,
+                        description: o.description,
+                        emoji: o.emoji,
+                        default: o.value === ev.type
+                    }))
+                )
+        )
+    );
 
-    rows.push(new ActionRowBuilder().addComponents(
-        new StringSelectMenuBuilder()
-            .setCustomId(`evt:${ev.id}:emoji`)
-            .setPlaceholder(`Emoji: ${ev.emoji}`)
-            .addOptions(PRESET_EMOJIS.map(e => ({ label: e, value: e, default: e === ev.emoji })))
-    ));
+    rows.push(
+        new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId(`evt:${ev.id}:emoji`)
+                .setPlaceholder(`Emoji: ${ev.emoji}`)
+                .addOptions(PRESET_EMOJIS.map(e => ({ label: e, value: e, default: e === ev.emoji })))
+        )
+    );
 
-    rows.push(new ActionRowBuilder().addComponents(
-        new StringSelectMenuBuilder()
-            .setCustomId(`evt:${ev.id}:lead`)
-            .setPlaceholder(`Lead: ${Number(ev.lead) > 0 ? ev.lead + ' min before' : 'on time'}`)
-            .addOptions(LEAD_OPTIONS.map(n => ({
-                label: n > 0 ? `${n} minutes before` : 'On time (0 min)', value: String(n), default: Number(ev.lead) === n
-            })))
-    ));
+    rows.push(
+        new ActionRowBuilder().addComponents(
+            new StringSelectMenuBuilder()
+                .setCustomId(`evt:${ev.id}:lead`)
+                .setPlaceholder(`Lead: ${Number(ev.lead) > 0 ? ev.lead + ' min before' : 'on time'}`)
+                .addOptions(
+                    LEAD_OPTIONS.map(n => ({
+                        label: n > 0 ? `${n} minutes before` : 'On time (0 min)',
+                        value: String(n),
+                        default: Number(ev.lead) === n
+                    }))
+                )
+        )
+    );
 
     if (ev.type === 'weekly') {
-        rows.push(new ActionRowBuilder().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId(`evt:${ev.id}:days`)
-                .setPlaceholder('Pick weekday(s)')
-                .setMinValues(1).setMaxValues(7)
-                .addOptions(DAY_OPTIONS.map(day => ({
-                    label: day.label, value: day.value, default: (ev.days || []).map(String).includes(day.value)
-                })))
-        ));
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(`evt:${ev.id}:days`)
+                    .setPlaceholder('Pick weekday(s)')
+                    .setMinValues(1)
+                    .setMaxValues(7)
+                    .addOptions(
+                        DAY_OPTIONS.map(day => ({
+                            label: day.label,
+                            value: day.value,
+                            default: (ev.days || []).map(String).includes(day.value)
+                        }))
+                    )
+            )
+        );
     } else if (ev.type === 'interval') {
-        rows.push(new ActionRowBuilder().addComponents(
-            new StringSelectMenuBuilder()
-                .setCustomId(`evt:${ev.id}:interval`)
-                .setPlaceholder(`Interval: every ${ev.intervalHours || 48}h`)
-                .addOptions(INTERVAL_OPTIONS.map(h => ({
-                    label: `Every ${h} hours`, value: String(h), default: Number(ev.intervalHours) === h
-                })))
-        ));
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                new StringSelectMenuBuilder()
+                    .setCustomId(`evt:${ev.id}:interval`)
+                    .setPlaceholder(`Interval: every ${ev.intervalHours || 48}h`)
+                    .addOptions(
+                        INTERVAL_OPTIONS.map(h => ({
+                            label: `Every ${h} hours`,
+                            value: String(h),
+                            default: Number(ev.intervalHours) === h
+                        }))
+                    )
+            )
+        );
     }
 
     const btns = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`evt:${ev.id}:nametime`).setLabel('Name / Time').setEmoji('✏️').setStyle(ButtonStyle.Secondary)
+        new ButtonBuilder()
+            .setCustomId(`evt:${ev.id}:nametime`)
+            .setLabel('Name / Time')
+            .setEmoji('✏️')
+            .setStyle(ButtonStyle.Secondary)
     );
     if (ev.type === 'once') {
         btns.addComponents(
-            new ButtonBuilder().setCustomId(`evt:${ev.id}:setdate`).setLabel('Set Date').setEmoji('📅').setStyle(ButtonStyle.Secondary)
+            new ButtonBuilder()
+                .setCustomId(`evt:${ev.id}:setdate`)
+                .setLabel('Set Date')
+                .setEmoji('📅')
+                .setStyle(ButtonStyle.Secondary)
         );
     }
     btns.addComponents(
-        new ButtonBuilder().setCustomId(`evt:${ev.id}:toggle`).setLabel(ev.enabled === false ? 'Enable' : 'Disable').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId(`evt:${ev.id}:delete`).setLabel('Delete').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`evt:${ev.id}:done`).setLabel('Done').setEmoji('✅').setStyle(ButtonStyle.Primary)
+        new ButtonBuilder()
+            .setCustomId(`evt:${ev.id}:toggle`)
+            .setLabel(ev.enabled === false ? 'Enable' : 'Disable')
+            .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+            .setCustomId(`evt:${ev.id}:delete`)
+            .setLabel('Delete')
+            .setEmoji('🗑️')
+            .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+            .setCustomId(`evt:${ev.id}:done`)
+            .setLabel('Done')
+            .setEmoji('✅')
+            .setStyle(ButtonStyle.Primary)
     );
     rows.push(btns);
 
@@ -508,12 +526,16 @@ function getEventChooser(config, action) {
                 new StringSelectMenuBuilder()
                     .setCustomId(action === 'remove' ? 'evt_remove_select' : 'evt_edit_select')
                     .setPlaceholder('Select an event')
-                    .addOptions(config.events.map(ev => ({
-                        label: ev.name.slice(0, 100),
-                        value: ev.id,
-                        description: formatEventLine(ev).replace(/\*\*|_/g, '').slice(0, 100),
-                        emoji: ev.emoji
-                    })))
+                    .addOptions(
+                        config.events.map(ev => ({
+                            label: ev.name.slice(0, 100),
+                            value: ev.id,
+                            description: formatEventLine(ev)
+                                .replace(/\*\*|_/g, '')
+                                .slice(0, 100),
+                            emoji: ev.emoji
+                        }))
+                    )
             )
         ],
         flags: MessageFlags.Ephemeral
@@ -525,75 +547,35 @@ function nameTimeModal(customId, ev) {
     const modal = new ModalBuilder().setCustomId(customId).setTitle(ev ? 'Edit Details' : 'New Event');
     modal.addComponents(
         new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('name').setLabel('Event name').setStyle(TextInputStyle.Short)
-                .setRequired(true).setMaxLength(100).setValue(ev ? ev.name : '')
+            new TextInputBuilder()
+                .setCustomId('name')
+                .setLabel('Event name')
+                .setStyle(TextInputStyle.Short)
+                .setRequired(true)
+                .setMaxLength(100)
+                .setValue(ev ? ev.name : '')
         ),
         new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('time').setLabel('Event time (24h HH:MM)').setStyle(TextInputStyle.Short)
-                .setRequired(true).setPlaceholder('16:50').setValue(ev ? ev.time : '')
+            new TextInputBuilder()
+                .setCustomId('time')
+                .setLabel('Event time (24h HH:MM)')
+                .setStyle(TextInputStyle.Short)
+                .setRequired(true)
+                .setPlaceholder('16:50')
+                .setValue(ev ? ev.time : '')
         ),
         new ActionRowBuilder().addComponents(
-            new TextInputBuilder().setCustomId('message').setLabel('Custom message (optional)').setStyle(TextInputStyle.Paragraph)
-                .setRequired(false).setMaxLength(1000).setPlaceholder('Leave blank for the default reminder')
+            new TextInputBuilder()
+                .setCustomId('message')
+                .setLabel('Custom message (optional)')
+                .setStyle(TextInputStyle.Paragraph)
+                .setRequired(false)
+                .setMaxLength(1000)
+                .setPlaceholder('Leave blank for the default reminder')
                 .setValue(ev && ev.message ? ev.message : '')
         )
     );
     return modal;
-}
-
-// Next reminder instant strictly after `after`, or null if the event would not fire.
-// IMPORTANT: keep these rules in sync with scheduleJobs() — this expresses the same
-// schedule as explicit instants (instead of node-schedule rules) so /today can list fires.
-function nextFireAfter(ev, config, after) {
-    if (ev.enabled === false) return null;
-    if (!TIME_REGEX.test(ev.time)) return null;
-
-    const tz = config.timezone || DEFAULT_TZ;
-    const [hour, minute] = ev.time.split(':').map(Number);
-    const lead = Number(ev.lead) || 0;
-
-    if (ev.type === 'once') {
-        if (!ev.date || !DATE_REGEX.test(ev.date)) return null;
-        const [y, mo, d] = ev.date.split('-').map(Number);
-        const fire = new Date(zonedTimeToUtc(y, mo - 1, d, hour, minute, tz).getTime() - lead * 60000);
-        return fire > after ? fire : null;
-    }
-
-    if (ev.type === 'interval') {
-        if (!config.startDate) return null;
-        const sp = startDateParts(config.startDate);
-        const step = (Number(ev.intervalHours) || 48) * 60 * 60 * 1000;
-        let next = new Date(zonedTimeToUtc(sp.year, sp.month - 1, sp.day, hour, minute, tz).getTime() - lead * 60000);
-        while (next <= after) next = new Date(next.getTime() + step);
-        return next;
-    }
-
-    // daily / weekly: fire at the reminder time-of-day on qualifying UTC days.
-    const rm = subtractLead(hour, minute, lead);
-    const sp = dateParts(after, tz);
-    for (let i = 0; i < 8; i++) {
-        const instant = zonedTimeToUtc(sp.year, sp.month - 1, sp.day + i, rm.hour, rm.minute, tz);
-        if (instant <= after) continue;
-        if (ev.type === 'weekly') {
-            if (!ev.days || !ev.days.length) return null;
-            if (!ev.days.map(Number).includes(instant.getUTCDay())) continue;
-        }
-        return instant;
-    }
-    return null;
-}
-
-// All reminder instants for an event within [from, to).
-function firesInRange(ev, config, from, to) {
-    const res = [];
-    let cursor = new Date(from.getTime() - 1); // include a fire landing exactly at `from`
-    for (let i = 0; i < 60; i++) {
-        const next = nextFireAfter(ev, config, cursor);
-        if (!next || next >= to) break;
-        res.push(next);
-        cursor = next;
-    }
-    return res;
 }
 
 // Builds an embed listing reminders firing today (remaining) and tomorrow (UTC).
@@ -604,32 +586,37 @@ function getTodayList(guildId) {
     const startOfDayAfter = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2));
 
     // scheduleJobs schedules nothing without a channel, so list nothing then either.
-    const events = config.channelId ? (config.events || []) : [];
+    const events = config.channelId ? config.events || [] : [];
 
     const collect = (from, to) =>
-        events.flatMap(ev => firesInRange(ev, config, from, to).map(at => ({ ev, at })))
-            .sort((a, b) => a.at - b.at);
+        events.flatMap(ev => firesInRange(ev, config, from, to).map(at => ({ ev, at }))).sort((a, b) => a.at - b.at);
 
     // Render the clock time explicitly in UTC. Discord's <t:...:t> token would
     // localize to each viewer's timezone, contradicting the "(UTC)" labelling;
     // the relative (<t:...:R>) token stays since it is timezone-independent.
     const utcTime = new Intl.DateTimeFormat('en-GB', {
-        timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hour12: false
+        timeZone: 'UTC',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
     });
-    const fmt = (list) => list.map(({ ev, at }) => {
-        const unix = Math.floor(at.getTime() / 1000);
-        return `${ev.emoji} **${ev.name}** — ${utcTime.format(at)} UTC (<t:${unix}:R>)`;
-    }).join('\n');
+    const fmt = list =>
+        list
+            .map(({ ev, at }) => {
+                const unix = Math.floor(at.getTime() / 1000);
+                return `${ev.emoji} **${ev.name}** — ${utcTime.format(at)} UTC (<t:${unix}:R>)`;
+            })
+            .join('\n');
 
     const today = collect(now, startOfTomorrow);
     const tomorrow = collect(startOfTomorrow, startOfDayAfter);
 
     const embed = new EmbedBuilder()
-        .setTitle("📋 Upcoming reminders")
-        .setColor(0x5865F2)
+        .setTitle('📋 Upcoming reminders')
+        .setColor(0x5865f2)
         .addFields(
-            { name: "📅 Today (remaining)", value: today.length ? fmt(today) : "🎉 Nothing left today." },
-            { name: "🌅 Tomorrow", value: tomorrow.length ? fmt(tomorrow) : "— Nothing scheduled." }
+            { name: '📅 Today (remaining)', value: today.length ? fmt(today) : '🎉 Nothing left today.' },
+            { name: '🌅 Tomorrow', value: tomorrow.length ? fmt(tomorrow) : '— Nothing scheduled.' }
         );
 
     if (!config.channelId) {
@@ -642,12 +629,12 @@ function getTodayList(guildId) {
 // ===== KINGSHOT SCANNER =====
 async function startGiftCodeScheduler() {
     if (giftCodeScanJob) {
-        log("⚠️  Gift code scanner already running");
+        log('⚠️  Gift code scanner already running');
         return;
     }
 
     if (!KINGSHOT_CONFIG.enabled) {
-        log("⏸️  Gift code scanner disabled");
+        log('⏸️  Gift code scanner disabled');
         return;
     }
 
@@ -665,17 +652,14 @@ async function startGiftCodeScheduler() {
 
     giftCodeScanJob = schedule.scheduleJob(rule, async () => {
         try {
-            log("🔎 Scanning for new Kingshot gift codes...");
-            
+            log('🔎 Scanning for new Kingshot gift codes...');
+
             // Scan both sources: Discord and Kingshot Website
-            const newCodes = await giftCodeManager.scanSources([
-                kingshotWebsiteSource,
-                discordGiftCodeSource
-            ]);
+            const newCodes = await giftCodeManager.scanSources([kingshotWebsiteSource, discordGiftCodeSource]);
 
             if (newCodes.length > 0) {
                 log(`🎁 Found ${newCodes.length} new gift code(s)`);
-                
+
                 // Optionally send notification to configured channel
                 if (KINGSHOT_CONFIG.notificationChannelId) {
                     try {
@@ -684,13 +668,13 @@ async function startGiftCodeScheduler() {
                             for (const codeData of newCodes) {
                                 const embed = new EmbedBuilder()
                                     .setTitle('🎁 New Kingshot Gift Code Detected!')
-                                    .setColor(0x00FF00)
+                                    .setColor(0x00ff00)
                                     .addFields(
                                         { name: 'Code', value: `\`${codeData.code}\``, inline: false },
                                         { name: 'Source', value: codeData.source, inline: true }
                                     )
                                     .setTimestamp();
-                                
+
                                 await channel.send({ embeds: [embed] });
                             }
                         }
@@ -706,11 +690,8 @@ async function startGiftCodeScheduler() {
 
     // Run the scan immediately on startup
     try {
-        log("🔎 Running initial gift code scan...");
-        const initialCodes = await giftCodeManager.scanSources([
-            kingshotWebsiteSource,
-            discordGiftCodeSource
-        ]);
+        log('🔎 Running initial gift code scan...');
+        const initialCodes = await giftCodeManager.scanSources([kingshotWebsiteSource, discordGiftCodeSource]);
         if (initialCodes.length > 0) {
             log(`🎁 Initial scan found ${initialCodes.length} gift code(s)`);
         }
@@ -725,7 +706,7 @@ function stopGiftCodeScheduler() {
     if (giftCodeScanJob) {
         giftCodeScanJob.cancel();
         giftCodeScanJob = null;
-        log("⏹️  Gift code scanner stopped");
+        log('⏹️  Gift code scanner stopped');
     }
 }
 
@@ -743,7 +724,7 @@ client.on('interactionCreate', async interaction => {
     }
 
     // ===== KINGSHOT COMMANDS (accessible to all users) =====
-    
+
     // /register - Register a Kingshot account
     if (interaction.isChatInputCommand() && interaction.commandName === 'register') {
         const playerId = interaction.options.getString('player_id');
@@ -792,11 +773,16 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
-        const account = storage.addAccount(userId, playerIdValidation.value, kingdomValidation.value, nameValidation.value);
+        const account = storage.addAccount(
+            userId,
+            playerIdValidation.value,
+            kingdomValidation.value,
+            nameValidation.value
+        );
 
         const embed = new EmbedBuilder()
             .setTitle('✅ Account Registered')
-            .setColor(0x00FF00)
+            .setColor(0x00ff00)
             .addFields(
                 { name: 'Name', value: account.name || 'N/A', inline: true },
                 { name: 'Player ID', value: account.playerId, inline: true },
@@ -827,7 +813,7 @@ client.on('interactionCreate', async interaction => {
 
         const embed = new EmbedBuilder()
             .setTitle(`🎮 Your Kingshot Accounts`)
-            .setColor(0x5865F2)
+            .setColor(0x5865f2)
             .addFields(fields)
             .setTimestamp();
 
@@ -868,10 +854,8 @@ client.on('interactionCreate', async interaction => {
             });
         }
 
-        const modal = new ModalBuilder()
-            .setCustomId(`kingshot_edit_account:${accountId}`)
-            .setTitle('Edit Account');
-        
+        const modal = new ModalBuilder().setCustomId(`kingshot_edit_account:${accountId}`).setTitle('Edit Account');
+
         modal.addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -923,7 +907,7 @@ client.on('interactionCreate', async interaction => {
 
         const embed = new EmbedBuilder()
             .setTitle(`🎁 Available Gift Codes`)
-            .setColor(0xFFD700)
+            .setColor(0xffd700)
             .addFields(fields)
             .setFooter({ text: `Total: ${codeList.length} code(s)` })
             .setTimestamp();
@@ -995,9 +979,13 @@ client.on('interactionCreate', async interaction => {
         const stats = giftCodeManager.getStats();
         const embed = new EmbedBuilder()
             .setTitle('🎁 Gift Code Scanner Status')
-            .setColor(0x5865F2)
+            .setColor(0x5865f2)
             .addFields(
-                { name: 'Last Scan', value: stats.lastScanTime ? new Date(stats.lastScanTime).toLocaleString() : 'Never', inline: true },
+                {
+                    name: 'Last Scan',
+                    value: stats.lastScanTime ? new Date(stats.lastScanTime).toLocaleString() : 'Never',
+                    inline: true
+                },
                 { name: 'Scan Count', value: String(stats.scanCount), inline: true },
                 { name: 'Codes Found', value: String(stats.totalCodesFound), inline: true },
                 { name: 'Total Unique Codes', value: String(stats.totalUniqueCodesInDb), inline: true },
@@ -1033,7 +1021,6 @@ client.on('interactionCreate', async interaction => {
     };
 
     try {
-
         // ----- Slash command: open the panel -----
         if (interaction.isChatInputCommand() && interaction.commandName === 'config') {
             await interaction.reply(getPanel(config));
@@ -1047,14 +1034,20 @@ client.on('interactionCreate', async interaction => {
 
             if (id === 'evt_add') {
                 if (config.events.length >= MAX_EVENTS) {
-                    return interaction.reply({ content: `❌ Limit reached (${MAX_EVENTS} events).`, flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: `❌ Limit reached (${MAX_EVENTS} events).`,
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
                 return interaction.showModal(nameTimeModal('evt_addmodal'));
             }
 
             if (id === 'evt_edit' || id === 'evt_remove') {
                 if (!config.events.length) {
-                    return interaction.reply({ content: 'No events yet. Use **➕ Add Event** first.', flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: 'No events yet. Use **➕ Add Event** first.',
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
                 return interaction.reply(getEventChooser(config, id === 'evt_remove' ? 'remove' : 'edit'));
             }
@@ -1072,10 +1065,17 @@ client.on('interactionCreate', async interaction => {
                 }
                 if (action === 'setdate') {
                     const modal = new ModalBuilder().setCustomId(`evt:${evId}:setdate`).setTitle('One-time Date');
-                    modal.addComponents(new ActionRowBuilder().addComponents(
-                        new TextInputBuilder().setCustomId('date').setLabel('Date (YYYY-MM-DD)').setStyle(TextInputStyle.Short)
-                            .setRequired(true).setPlaceholder('2026-07-01').setValue(ev.date || '')
-                    ));
+                    modal.addComponents(
+                        new ActionRowBuilder().addComponents(
+                            new TextInputBuilder()
+                                .setCustomId('date')
+                                .setLabel('Date (YYYY-MM-DD)')
+                                .setStyle(TextInputStyle.Short)
+                                .setRequired(true)
+                                .setPlaceholder('2026-07-01')
+                                .setValue(ev.date || '')
+                        )
+                    );
                     return interaction.showModal(modal);
                 }
                 if (action === 'toggle') {
@@ -1096,12 +1096,21 @@ client.on('interactionCreate', async interaction => {
             // ----- Guild-wide settings -----
             if (id === 'set_start') {
                 return interaction.reply({
-                    content: "Choose start date (interval anchor):",
+                    content: 'Choose start date (interval anchor):',
                     components: [
                         new ActionRowBuilder().addComponents(
-                            new ButtonBuilder().setCustomId('start_today').setLabel('Today').setStyle(ButtonStyle.Success),
-                            new ButtonBuilder().setCustomId('start_tomorrow').setLabel('Tomorrow').setStyle(ButtonStyle.Primary),
-                            new ButtonBuilder().setCustomId('start_day_after').setLabel('Day After').setStyle(ButtonStyle.Secondary)
+                            new ButtonBuilder()
+                                .setCustomId('start_today')
+                                .setLabel('Today')
+                                .setStyle(ButtonStyle.Success),
+                            new ButtonBuilder()
+                                .setCustomId('start_tomorrow')
+                                .setLabel('Tomorrow')
+                                .setStyle(ButtonStyle.Primary),
+                            new ButtonBuilder()
+                                .setCustomId('start_day_after')
+                                .setLabel('Day After')
+                                .setStyle(ButtonStyle.Secondary)
                         )
                     ],
                     flags: MessageFlags.Ephemeral
@@ -1119,7 +1128,8 @@ client.on('interactionCreate', async interaction => {
                 // UTC+offset user saw "today" while the stored UTC day was the day before —
                 // pushing interval events off their cycle. A date-only value is unambiguous.
                 const startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
-                    .toISOString().slice(0, 10);
+                    .toISOString()
+                    .slice(0, 10);
                 config.startDate = startDate;
                 await persist();
                 return interaction.update({ content: `✅ Start set: ${startDate} (UTC)`, components: [] });
@@ -1127,16 +1137,22 @@ client.on('interactionCreate', async interaction => {
 
             if (id === 'set_channel') {
                 return interaction.reply({
-                    content: "Select channel:",
-                    components: [new ActionRowBuilder().addComponents(new ChannelSelectMenuBuilder().setCustomId('channel_select'))],
+                    content: 'Select channel:',
+                    components: [
+                        new ActionRowBuilder().addComponents(
+                            new ChannelSelectMenuBuilder().setCustomId('channel_select')
+                        )
+                    ],
                     flags: MessageFlags.Ephemeral
                 });
             }
 
             if (id === 'set_role') {
                 return interaction.reply({
-                    content: "Select role:",
-                    components: [new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId('role_select'))],
+                    content: 'Select role:',
+                    components: [
+                        new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId('role_select'))
+                    ],
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -1176,16 +1192,17 @@ client.on('interactionCreate', async interaction => {
 
                 // Format results
                 const fields = results.map(r => {
-                    const statusEmoji = {
-                        'success': '✅',
-                        'already_redeemed': '⚠️',
-                        'invalid_code': '❌',
-                        'expired': '⏳',
-                        'captcha_required': '🔐',
-                        'rate_limited': '⏱️',
-                        'network_error': '🌐',
-                        'unknown_error': '❓'
-                    }[r.result.status] || '❓';
+                    const statusEmoji =
+                        {
+                            success: '✅',
+                            already_redeemed: '⚠️',
+                            invalid_code: '❌',
+                            expired: '⏳',
+                            captcha_required: '🔐',
+                            rate_limited: '⏱️',
+                            network_error: '🌐',
+                            unknown_error: '❓'
+                        }[r.result.status] || '❓';
 
                     return {
                         name: `${statusEmoji} ${r.name}`,
@@ -1196,7 +1213,7 @@ client.on('interactionCreate', async interaction => {
 
                 const embed = new EmbedBuilder()
                     .setTitle(`🎁 Redeem Results for \`${code}\``)
-                    .setColor(0x5865F2)
+                    .setColor(0x5865f2)
                     .addFields(fields)
                     .setTimestamp();
 
@@ -1237,13 +1254,13 @@ client.on('interactionCreate', async interaction => {
         if (interaction.isChannelSelectMenu()) {
             config.channelId = interaction.values[0];
             await persist();
-            return interaction.update({ content: "✅ Channel set", components: [] });
+            return interaction.update({ content: '✅ Channel set', components: [] });
         }
 
         if (interaction.isRoleSelectMenu()) {
             config.mentionRole = interaction.values[0];
             await persist();
-            return interaction.update({ content: "✅ Role set", components: [] });
+            return interaction.update({ content: '✅ Role set', components: [] });
         }
 
         // ----- Modal submits -----
@@ -1261,12 +1278,18 @@ client.on('interactionCreate', async interaction => {
 
                 const playerIdValidation = validation.validatePlayerId(playerId);
                 if (!playerIdValidation.valid) {
-                    return interaction.reply({ content: `❌ ${playerIdValidation.error}`, flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: `❌ ${playerIdValidation.error}`,
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
 
                 const kingdomValidation = validation.validateKingdom(kingdom);
                 if (!kingdomValidation.valid) {
-                    return interaction.reply({ content: `❌ ${kingdomValidation.error}`, flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: `❌ ${kingdomValidation.error}`,
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
 
                 const nameValidation = validation.validateAccountName(name);
@@ -1309,7 +1332,7 @@ client.on('interactionCreate', async interaction => {
 
                 const embed = new EmbedBuilder()
                     .setTitle('✅ Account Updated')
-                    .setColor(0x00FF00)
+                    .setColor(0x00ff00)
                     .addFields(
                         { name: 'Name', value: nameValidation.value || account.name, inline: true },
                         { name: 'Player ID', value: playerIdValidation.value, inline: true },
@@ -1325,10 +1348,16 @@ client.on('interactionCreate', async interaction => {
                 const time = interaction.fields.getTextInputValue('time').trim();
                 const message = interaction.fields.getTextInputValue('message').trim();
                 if (!TIME_REGEX.test(time)) {
-                    return interaction.reply({ content: `❌ Invalid time \`${time}\`. Use 24h \`HH:MM\` (e.g. \`16:50\`).`, flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: `❌ Invalid time \`${time}\`. Use 24h \`HH:MM\` (e.g. \`16:50\`).`,
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
                 if (config.events.length >= MAX_EVENTS) {
-                    return interaction.reply({ content: `❌ Limit reached (${MAX_EVENTS} events).`, flags: MessageFlags.Ephemeral });
+                    return interaction.reply({
+                        content: `❌ Limit reached (${MAX_EVENTS} events).`,
+                        flags: MessageFlags.Ephemeral
+                    });
                 }
                 const ev = newEvent({ name: name || 'New Event', time, message: message || null });
                 config.events.push(ev);
@@ -1339,14 +1368,21 @@ client.on('interactionCreate', async interaction => {
             if (id.startsWith('evt:')) {
                 const [, evId, field] = id.split(':');
                 const ev = findEvent(config, evId);
-                if (!ev) return interaction.reply({ content: '⚠️ That event no longer exists.', flags: MessageFlags.Ephemeral });
+                if (!ev)
+                    return interaction.reply({
+                        content: '⚠️ That event no longer exists.',
+                        flags: MessageFlags.Ephemeral
+                    });
 
                 if (field === 'nametime') {
                     const name = interaction.fields.getTextInputValue('name').trim();
                     const time = interaction.fields.getTextInputValue('time').trim();
                     const message = interaction.fields.getTextInputValue('message').trim();
                     if (!TIME_REGEX.test(time)) {
-                        return interaction.reply({ content: `❌ Invalid time \`${time}\`. Use 24h \`HH:MM\`.`, flags: MessageFlags.Ephemeral });
+                        return interaction.reply({
+                            content: `❌ Invalid time \`${time}\`. Use 24h \`HH:MM\`.`,
+                            flags: MessageFlags.Ephemeral
+                        });
                     }
                     ev.name = name || ev.name;
                     ev.time = time;
@@ -1358,7 +1394,10 @@ client.on('interactionCreate', async interaction => {
                 if (field === 'setdate') {
                     const date = interaction.fields.getTextInputValue('date').trim();
                     if (!DATE_REGEX.test(date) || isNaN(Date.parse(date))) {
-                        return interaction.reply({ content: `❌ Invalid date \`${date}\`. Use \`YYYY-MM-DD\`.`, flags: MessageFlags.Ephemeral });
+                        return interaction.reply({
+                            content: `❌ Invalid date \`${date}\`. Use \`YYYY-MM-DD\`.`,
+                            flags: MessageFlags.Ephemeral
+                        });
                     }
                     ev.date = date;
                     await persist();
@@ -1366,7 +1405,6 @@ client.on('interactionCreate', async interaction => {
                 }
             }
         }
-
     } catch (err) {
         log(`❌ [${gid}] interaction error:`, err);
     }
@@ -1376,45 +1414,40 @@ client.on('interactionCreate', async interaction => {
 client.once(Events.ClientReady, async () => {
     log(`✅ Logged in as ${client.user.tag}`);
 
-    client.application.commands.set([
-        { name: "config", description: "Open panel" },
-        { name: "today", description: "Show today's and tomorrow's reminders (UTC)" },
-        {
-            name: "register",
-            description: "Register a Kingshot account",
-            options: [
-                { name: "player_id", type: 3, description: "Kingshot Player ID", required: true },
-                { name: "kingdom", type: 3, description: "Kingdom number", required: true },
-                { name: "name", type: 3, description: "Account name (optional)", required: false }
-            ]
-        },
-        { name: "accounts", description: "List your registered Kingshot accounts" },
-        {
-            name: "remove-account",
-            description: "Remove a Kingshot account",
-            options: [
-                { name: "account_id", type: 3, description: "Account ID to remove", required: true }
-            ]
-        },
-        {
-            name: "edit-account",
-            description: "Edit a Kingshot account",
-            options: [
-                { name: "account_id", type: 3, description: "Account ID to edit", required: true }
-            ]
-        },
-        { name: "giftcodes", description: "View discovered Kingshot gift codes" },
-        {
-            name: "redeem",
-            description: "Redeem a gift code on your accounts",
-            options: [
-                { name: "code", type: 3, description: "The gift code to redeem", required: true }
-            ]
-        },
-        { name: "giftcode-status", description: "View gift code scanner status (admin only)" }
-    ])
-        .then(() => log("🔧 Registered global commands"))
-        .catch(err => log("❌ Failed to register commands:", err));
+    client.application.commands
+        .set([
+            { name: 'config', description: 'Open panel' },
+            { name: 'today', description: "Show today's and tomorrow's reminders (UTC)" },
+            {
+                name: 'register',
+                description: 'Register a Kingshot account',
+                options: [
+                    { name: 'player_id', type: 3, description: 'Kingshot Player ID', required: true },
+                    { name: 'kingdom', type: 3, description: 'Kingdom number', required: true },
+                    { name: 'name', type: 3, description: 'Account name (optional)', required: false }
+                ]
+            },
+            { name: 'accounts', description: 'List your registered Kingshot accounts' },
+            {
+                name: 'remove-account',
+                description: 'Remove a Kingshot account',
+                options: [{ name: 'account_id', type: 3, description: 'Account ID to remove', required: true }]
+            },
+            {
+                name: 'edit-account',
+                description: 'Edit a Kingshot account',
+                options: [{ name: 'account_id', type: 3, description: 'Account ID to edit', required: true }]
+            },
+            { name: 'giftcodes', description: 'View discovered Kingshot gift codes' },
+            {
+                name: 'redeem',
+                description: 'Redeem a gift code on your accounts',
+                options: [{ name: 'code', type: 3, description: 'The gift code to redeem', required: true }]
+            },
+            { name: 'giftcode-status', description: 'View gift code scanner status (admin only)' }
+        ])
+        .then(() => log('🔧 Registered global commands'))
+        .catch(err => log('❌ Failed to register commands:', err));
 
     const allConfig = loadConfig();
     const guildIds = Object.keys(allConfig);
@@ -1429,15 +1462,15 @@ client.once(Events.ClientReady, async () => {
     storage.ensureDataDir();
     discordGiftCodeSource = new DiscordGiftCodeSource(client, { channels: [] });
     kingshotWebsiteSource = new KingshotWebsiteSource();
-    
+
     // Initialize Puppeteer-based auto-redeemer
     try {
         await kingshotRedeemer.initialize();
-        log("✅ Kingshot auto-redeemer initialized with Puppeteer");
+        log('✅ Kingshot auto-redeemer initialized with Puppeteer');
     } catch (error) {
-        log("⚠️  Kingshot auto-redeemer initialization failed:", error.message);
+        log('⚠️  Kingshot auto-redeemer initialization failed:', error.message);
     }
-    
+
     startGiftCodeScheduler();
 });
 
@@ -1458,35 +1491,34 @@ client.on(Events.GuildDelete, guild => {
     clearJobs(guild.id);
 });
 
-client.on('error', err => log("❌ client error:", err));
-client.on('warn', msg => log("⚠️  client warn:", msg));
+client.on('error', err => log('❌ client error:', err));
+client.on('warn', msg => log('⚠️  client warn:', msg));
 
 // Graceful shutdown
 process.on('SIGINT', async () => {
-    log("🛑 Shutting down...");
+    log('🛑 Shutting down...');
     stopGiftCodeScheduler();
-    
+
     // Shutdown Puppeteer browser
     try {
         await kingshotRedeemer.shutdown();
-        log("✅ Kingshot auto-redeemer shutdown complete");
+        log('✅ Kingshot auto-redeemer shutdown complete');
     } catch (error) {
-        log("⚠️  Error shutting down auto-redeemer:", error.message);
+        log('⚠️  Error shutting down auto-redeemer:', error.message);
     }
-    
+
     client.destroy();
     process.exit(0);
 });
 
 // ===== TOKEN =====
 if (!process.env.DC_TOKEN) {
-    log("❌ DC_TOKEN is not set. Add it to your .env file.");
+    log('❌ DC_TOKEN is not set. Add it to your .env file.');
     process.exit(1);
 }
 
-log("🔌 Logging in to Discord...");
-client.login(process.env.DC_TOKEN)
-    .catch(err => {
-        log("❌ Login failed:", err.message);
-        process.exit(1);
-    });
+log('🔌 Logging in to Discord...');
+client.login(process.env.DC_TOKEN).catch(err => {
+    log('❌ Login failed:', err.message);
+    process.exit(1);
+});
