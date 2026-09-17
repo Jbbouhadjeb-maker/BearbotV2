@@ -1,5 +1,5 @@
-const storage = require('../storage/jsonStorage');
-const KingshotAutoRedeem = require('./autoRedeem');
+const storage = require('../utils/storage');
+const KingshotAutoRedeem = require('./kingshot-auto-redeem');
 
 /**
  * Kingshot Gift Code Redeemer
@@ -59,8 +59,11 @@ class KingshotRedeemer {
 
         const key = `${playerId}_${kingdom}`;
         const result = codeData.redeemResults[key];
-
-        return result && (result.status === 'success' || result.status === 'already_redeemed');
+        
+        return result && (
+            result.status === 'success' ||
+            result.status === 'already_redeemed'
+        );
     }
 
     /**
@@ -90,7 +93,7 @@ class KingshotRedeemer {
         const now = Date.now();
         const elapsed = (now - this.lastRedemptionTime) / 1000;
         const requiredDelay = 1 / this.config.maxRedemptionsPerSecond;
-
+        
         if (elapsed < requiredDelay) {
             const waitTime = Math.ceil(requiredDelay - elapsed);
             const result = {
@@ -115,10 +118,10 @@ class KingshotRedeemer {
 
         try {
             console.log(`[KingshotRedeemer] Attempting to redeem ${code} for player ${playerId}`);
-
+            
             // Use Puppeteer to redeem automatically
             const result = await this.autoRedeem.redeemCode(code, playerId, kingdom);
-
+            
             // Update stats based on result
             if (result.status === 'success') {
                 this.stats.successCount++;
@@ -131,24 +134,25 @@ class KingshotRedeemer {
             }
 
             this.lastRedemptionTime = now;
-
+            
             // Record the attempt in storage
             storage.recordRedeemAttempt(code, playerId, kingdom, result);
-
+            
             return result;
+
         } catch (error) {
             console.error(`[KingshotRedeemer] Error redeeming ${code}:`, error.message);
-
+            
             const result = {
                 status: 'error',
                 message: `Redemption error: ${error.message}`
             };
-
+            
             this.stats.failureCount++;
             this.lastRedemptionTime = now;
-
+            
             storage.recordRedeemAttempt(code, playerId, kingdom, result);
-
+            
             return result;
         }
     }
@@ -158,18 +162,18 @@ class KingshotRedeemer {
      */
     async redeemCodeMultiple(code, accounts) {
         const results = [];
-
+        
         for (const account of accounts) {
             const result = await this.redeemCode(code, account.playerId, account.kingdom);
             results.push({
                 account,
                 result
             });
-
+            
             // Delay between redemptions
             await new Promise(resolve => setTimeout(resolve, 2000));
         }
-
+        
         return results;
     }
 

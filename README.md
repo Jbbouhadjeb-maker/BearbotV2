@@ -31,12 +31,9 @@ npm install
 
 ## 🤖 Create the bot & get a token
 
-> 📖 Full step-by-step guide (portal settings, token handling, exact permissions,
-> troubleshooting): [docs/DISCORD_SETUP.md](docs/DISCORD_SETUP.md)
-
 1. Go to the [Discord Developer Portal](https://discord.com/developers/applications)
    → **New Application** and give it a name.
-2. Left sidebar → **Bot** → under **Token**, click **Reset Token** → **Copy** the token.
+2. Left sidebar → **Bot** → **Add Bot**, then **Reset Token** → **Copy** the token.
    ⚠️ Treat this token like a password — never commit or share it.
 3. Still on the **Bot** page, under **Privileged Gateway Intents**, leave **all
    three OFF** (Presence, Server Members, Message Content). This bot only uses the
@@ -86,9 +83,9 @@ server, and click **Authorize**.
 ## ▶️ Run the bot
 
 ```bash
-npm start          # node src/index.js
+npm start          # node index.js
 # or, auto-restart on file changes:
-npm run dev        # node --watch src/index.js
+npm run dev        # node --watch index.js
 ```
 
 On success you should see logs like:

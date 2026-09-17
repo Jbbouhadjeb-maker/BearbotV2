@@ -1,37 +1,16 @@
 {
-    "name": "bear-bot",
-    "version": "1.0.0",
-    "main": "src/index.js",
-    "type": "commonjs",
-    "engines": {
-        "node": ">=24"
-    },
-    "scripts": {
-        "start": "node src/index.js",
-        "dev": "node --watch src/index.js",
-        "lint": "eslint .",
-        "format": "prettier --write .",
-        "format:check": "prettier --check .",
-        "test": "node --test \"test/**/*.test.js\"",
-        "test:unit": "node --test \"test/unit/**/*.test.js\"",
-        "test:integration": "node --test \"test/integration/**/*.test.js\"",
-        "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=80 --test-coverage-include=\"src/**\" --test-coverage-exclude=\"src/index.js\" --test-coverage-exclude=\"src/kingshot/**\" \"test/**/*.test.js\"",
-        "check": "npm run lint && npm run format:check && npm test"
-    },
-    "dependencies": {
-        "discord.js": "^14.15.3",
-        "dotenv": "^17.4.2",
-        "node-schedule": "^2.1.1",
-        "puppeteer": "^25.7.0"
-    },
-    "devDependencies": {
-        "@eslint/js": "^10.0.1",
-        "eslint": "^10.10.0",
-        "eslint-config-prettier": "^10.1.8",
-        "globals": "^17.12.0",
-        "prettier": "^3.9.6"
-    },
-    "allowScripts": {
-        "puppeteer@25.7.0": true
-    }
+  "name": "bear-bot",
+  "version": "1.0.0",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.15.3",
+    "dotenv": "^17.4.2",
+    "node-schedule": "^2.1.1",
+    "puppeteer": "^25.7.0"
+  }
 }

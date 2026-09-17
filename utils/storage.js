@@ -52,7 +52,7 @@ function getUserAccounts(discordUserId) {
 
 function addAccount(discordUserId, playerId, kingdom, name = null) {
     const players = loadPlayers();
-
+    
     if (!players[discordUserId]) {
         players[discordUserId] = { accounts: [] };
     }
@@ -95,7 +95,7 @@ function removeAccount(discordUserId, accountId) {
 
     const beforeLen = players[discordUserId].accounts.length;
     players[discordUserId].accounts = players[discordUserId].accounts.filter(a => a.id !== accountId);
-
+    
     if (players[discordUserId].accounts.length < beforeLen) {
         savePlayers(players);
         return true;
@@ -148,7 +148,7 @@ function saveGiftCodes(codes) {
 function addOrUpdateGiftCode(code, metadata) {
     const codes = loadGiftCodes();
     const normalized = code.trim().toUpperCase();
-
+    
     if (!codes[normalized]) {
         codes[normalized] = {
             code: normalized,
@@ -175,7 +175,7 @@ function getGiftCode(code) {
 function updateGiftCodeStatus(code, newStatus) {
     const codes = loadGiftCodes();
     const normalized = code.trim().toUpperCase();
-
+    
     if (codes[normalized]) {
         codes[normalized].status = newStatus;
         saveGiftCodes(codes);
@@ -187,7 +187,7 @@ function updateGiftCodeStatus(code, newStatus) {
 function recordRedeemAttempt(code, playerId, kingdom, result) {
     const codes = loadGiftCodes();
     const normalized = code.trim().toUpperCase();
-
+    
     if (!codes[normalized]) {
         return null;
     }
