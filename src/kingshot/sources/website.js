@@ -5,8 +5,8 @@
  * Uses fetch to get the HTML and extracts codes from the page
  */
 
-const { GiftCodeSource } = require('./giftCodeSource');
-const validation = require('../utils/validation');
+const { GiftCodeSource } = require('./base');
+const validation = require('../../domain/validation');
 
 class KingshotWebsiteSource extends GiftCodeSource {
     constructor() {

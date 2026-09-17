@@ -1,5 +1,5 @@
-const storage = require('../utils/storage');
-const KingshotAutoRedeem = require('./kingshot-auto-redeem');
+const storage = require('../storage/jsonStorage');
+const KingshotAutoRedeem = require('./autoRedeem');
 
 /**
  * Kingshot Gift Code Redeemer
