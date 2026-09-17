@@ -18,8 +18,8 @@ class KingshotAutoRedeem {
                 '--disable-setuid-sandbox',
                 '--disable-dev-shm-usage',
                 '--disable-gpu',
-                '--single-process',
-            ],
+                '--single-process'
+            ]
         };
     }
 
@@ -83,20 +83,19 @@ class KingshotAutoRedeem {
 
         try {
             page = await this.browser.newPage();
-            await page.setUserAgent(
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-            );
+            await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
 
             console.log(`[KingshotAutoRedeem] Navigating to Kingshot...`);
             await page.goto('https://kingshot.net/gift-codes', {
                 waitUntil: 'networkidle2',
-                timeout: 30000,
+                timeout: 30000
             });
 
             await page.waitForTimeout(2000);
 
             const formFound = await page.evaluate(() => {
-                const form = document.querySelector('form[action*="redeem"]') ||
+                const form =
+                    document.querySelector('form[action*="redeem"]') ||
                     document.querySelector('form') ||
                     document.querySelector('[action*="redeem"]') ||
                     document.querySelector('input[placeholder*="code" i]');
@@ -110,7 +109,7 @@ class KingshotAutoRedeem {
 
             console.log(`[KingshotAutoRedeem] Filling code: ${code}`);
             const inputSelector = 'input[placeholder*="code" i], input[name*="code" i], input[type="text"]';
-            
+
             await page.focus(inputSelector);
             await page.keyboard.type(code, { delay: 50 });
 
@@ -154,7 +153,6 @@ class KingshotAutoRedeem {
 
             const result = await this.checkRedemptionResult(page, code);
             return result;
-
         } catch (error) {
             this.lastError = error.message;
             console.error(`[KingshotAutoRedeem] Puppeteer error:`, error.message);
@@ -184,7 +182,7 @@ class KingshotAutoRedeem {
             const endpoints = [
                 'https://kingshot.net/api/redeem',
                 'https://kingshot.net/redeem',
-                'https://api.kingshot.net/redeem',
+                'https://api.kingshot.net/redeem'
             ];
 
             for (const endpoint of endpoints) {
@@ -224,7 +222,6 @@ class KingshotAutoRedeem {
                 message: 'Could not connect to redemption service. Please redeem manually at kingshot.net',
                 code
             };
-
         } catch (error) {
             console.error('[KingshotAutoRedeem] API mode error:', error.message);
             return {
@@ -241,24 +238,29 @@ class KingshotAutoRedeem {
     async tryDirectSubmission(page, code, playerId, kingdom) {
         try {
             console.log('[KingshotAutoRedeem] Attempting direct API...');
-            
-            const result = await page.evaluate(async (code, playerId, kingdom) => {
-                try {
-                    const response = await fetch('https://kingshot.net/api/redeem', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ code, playerId, kingdom })
-                    });
 
-                    if (response.ok) {
-                        return { success: true, data: await response.json() };
-                    } else {
-                        return { success: false, status: response.status };
+            const result = await page.evaluate(
+                async (code, playerId, kingdom) => {
+                    try {
+                        const response = await fetch('https://kingshot.net/api/redeem', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ code, playerId, kingdom })
+                        });
+
+                        if (response.ok) {
+                            return { success: true, data: await response.json() };
+                        } else {
+                            return { success: false, status: response.status };
+                        }
+                    } catch (e) {
+                        return { success: false, error: e.message };
                     }
-                } catch (e) {
-                    return { success: false, error: e.message };
-                }
-            }, code, playerId, kingdom);
+                },
+                code,
+                playerId,
+                kingdom
+            );
 
             if (result.success) {
                 return {
@@ -288,9 +290,11 @@ class KingshotAutoRedeem {
     async handleCaptcha(page) {
         try {
             const captchaPresent = await page.evaluate(() => {
-                return !!document.querySelector('[data-sitekey]') ||
+                return (
+                    !!document.querySelector('[data-sitekey]') ||
                     !!document.querySelector('.g-recaptcha') ||
-                    !!window.grecaptcha;
+                    !!window.grecaptcha
+                );
             });
 
             if (!captchaPresent) {

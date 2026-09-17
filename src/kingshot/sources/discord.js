@@ -1,23 +1,5 @@
-// Base class for gift code sources
-class GiftCodeSource {
-    constructor(name) {
-        this.name = name;
-        this.lastFetchTime = null;
-        this.lastError = null;
-    }
-
-    async fetchCodes() {
-        throw new Error('fetchCodes() must be implemented by subclass');
-    }
-
-    async initialize() {
-        // Optional initialization
-    }
-
-    async shutdown() {
-        // Optional cleanup
-    }
-}
+const { GiftCodeSource } = require('./base');
+const { extractGiftCodesFromText } = require('../../domain/validation');
 
 // Discord-based gift code source
 // Scans configured Discord channels for gift codes
@@ -40,8 +22,6 @@ class DiscordGiftCodeSource extends GiftCodeSource {
         if (!this.channels || this.channels.length === 0) {
             return codes;
         }
-
-        const { extractGiftCodesFromText } = require('../utils/validation');
 
         for (const channelConfig of this.channels) {
             try {
@@ -80,7 +60,4 @@ class DiscordGiftCodeSource extends GiftCodeSource {
     }
 }
 
-module.exports = {
-    GiftCodeSource,
-    DiscordGiftCodeSource
-};
+module.exports = { DiscordGiftCodeSource };

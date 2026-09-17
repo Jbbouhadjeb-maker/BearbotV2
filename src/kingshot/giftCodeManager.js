@@ -1,4 +1,4 @@
-const storage = require('../utils/storage');
+const storage = require('../storage/jsonStorage');
 
 class GiftCodeManager {
     constructor() {
@@ -25,10 +25,10 @@ class GiftCodeManager {
         for (const source of sources) {
             try {
                 const codes = await source.fetchCodes();
-                
+
                 for (const codeData of codes) {
                     const normalized = codeData.code.trim().toUpperCase();
-                    
+
                     // Check if code is new
                     if (!existingCodes[normalized]) {
                         // Add to storage
@@ -36,13 +36,13 @@ class GiftCodeManager {
                             source: codeData.source,
                             sourceUrl: codeData.sourceUrl
                         });
-                        
+
                         newCodes.push({
                             code: normalized,
                             source: codeData.source,
                             sourceUrl: codeData.sourceUrl
                         });
-                        
+
                         this.codesFound++;
                     } else {
                         // Update last seen time
