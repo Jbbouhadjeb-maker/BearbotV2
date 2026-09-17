@@ -1,4 +1,4 @@
-const storage = require('../utils/storage');
+const storage = require('../storage/jsonStorage');
 
 class GiftCodeManager {
     constructor() {

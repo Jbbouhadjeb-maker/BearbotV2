@@ -7,7 +7,7 @@ const {
     validateAccountName,
     validateGiftCode,
     extractGiftCodesFromText
-} = require('../../utils/validation');
+} = require('../../src/domain/validation');
 
 describe('validatePlayerId', () => {
     test('accepts and trims digits', () => {

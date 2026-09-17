@@ -18,7 +18,7 @@ module.exports = [
     },
     {
         // page.evaluate() callbacks run inside the headless browser.
-        files: ['services/kingshot-auto-redeem.js'],
+        files: ['src/kingshot/autoRedeem.js'],
         languageOptions: { globals: { ...globals.browser } }
     },
     prettier
