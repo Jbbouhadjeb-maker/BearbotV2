@@ -1,7 +1,7 @@
-const storage = require('../storage/jsonStorage');
-
 class GiftCodeManager {
-    constructor() {
+    // `repo` is the gift-codes repository (storage/repos/giftCodes.js).
+    constructor({ repo } = {}) {
+        this.repo = repo;
         this.lastScanTime = null;
         this.scanCount = 0;
         this.codesFound = 0;
@@ -20,36 +20,25 @@ class GiftCodeManager {
             return newCodes;
         }
 
-        const existingCodes = storage.loadGiftCodes();
-
         for (const source of sources) {
             try {
                 const codes = await source.fetchCodes();
 
                 for (const codeData of codes) {
-                    const normalized = codeData.code.trim().toUpperCase();
+                    // `inserted` is decided by the database, so a code seen twice in one
+                    // scan (by two sources) is counted and announced only once.
+                    const { inserted, code } = await this.repo.upsert(codeData.code, {
+                        source: codeData.source,
+                        sourceUrl: codeData.sourceUrl
+                    });
 
-                    // Check if code is new
-                    if (!existingCodes[normalized]) {
-                        // Add to storage
-                        storage.addOrUpdateGiftCode(normalized, {
-                            source: codeData.source,
-                            sourceUrl: codeData.sourceUrl
-                        });
-
+                    if (inserted) {
                         newCodes.push({
-                            code: normalized,
+                            code: code.code,
                             source: codeData.source,
                             sourceUrl: codeData.sourceUrl
                         });
-
                         this.codesFound++;
-                    } else {
-                        // Update last seen time
-                        storage.addOrUpdateGiftCode(normalized, {
-                            source: codeData.source,
-                            sourceUrl: codeData.sourceUrl
-                        });
                     }
                 }
             } catch (err) {
@@ -63,58 +52,56 @@ class GiftCodeManager {
     }
 
     /**
-     * Get all available gift codes
+     * Get all available gift codes, keyed by code
      */
-    getAllCodes() {
-        return storage.loadGiftCodes();
+    async getAllCodes() {
+        return this.repo.list();
     }
 
     /**
      * Get gift code status
      */
-    getCodeStatus(code) {
-        return storage.getGiftCode(code);
+    async getCodeStatus(code) {
+        return this.repo.get(code);
     }
 
     /**
      * Get codes by status
      */
-    getCodesByStatus(status) {
-        const allCodes = storage.loadGiftCodes();
+    async getCodesByStatus(status) {
+        const allCodes = await this.repo.list();
         return Object.values(allCodes).filter(c => c.status === status);
     }
 
     /**
      * Update code status manually
      */
-    updateCodeStatus(code, status) {
-        return storage.updateGiftCodeStatus(code, status);
+    async updateCodeStatus(code, status) {
+        return this.repo.updateStatus(code, status);
     }
 
     /**
      * Record a redemption attempt
      */
-    recordRedemption(code, playerId, kingdom, result) {
-        return storage.recordRedeemAttempt(code, playerId, kingdom, result);
+    async recordRedemption(code, playerId, kingdom, result) {
+        return this.repo.recordAttempt(code, playerId, kingdom, result);
     }
 
     /**
      * Get scan statistics
      */
-    getStats() {
-        const allCodes = storage.loadGiftCodes();
-        const newCodes = Object.values(allCodes).filter(c => c.status === 'new').length;
-        const activeCodes = Object.values(allCodes).filter(c => c.status === 'active').length;
-        const expiredCodes = Object.values(allCodes).filter(c => c.status === 'expired').length;
+    async getStats() {
+        const allCodes = await this.repo.list();
+        const counts = Object.values(allCodes);
 
         return {
             lastScanTime: this.lastScanTime,
             scanCount: this.scanCount,
             totalCodesFound: this.codesFound,
-            totalUniqueCodesInDb: Object.keys(allCodes).length,
-            newCodes,
-            activeCodes,
-            expiredCodes,
+            totalUniqueCodesInDb: counts.length,
+            newCodes: counts.filter(c => c.status === 'new').length,
+            activeCodes: counts.filter(c => c.status === 'active').length,
+            expiredCodes: counts.filter(c => c.status === 'expired').length,
             lastError: this.lastError
         };
     }

@@ -28,4 +28,61 @@ describe('panel registry', () => {
         await panels.refresh('g1', { events: [] });
         assert.equal(panels.has('g1'), false);
     });
+
+    test('set stores the message location so it survives a restart', async () => {
+        const stored = [];
+        const repo = { setPanel: async (...args) => stored.push(args), getPanel: async () => null };
+        const panels = createPanelRegistry({ render: () => ({}), repo });
+
+        panels.set('g1', { channelId: 'chan-1', id: 'msg-1', edit: async () => {} });
+        await panels.refresh('g1', { events: [] });
+
+        assert.deepEqual(stored, [['g1', 'chan-1', 'msg-1']]);
+    });
+
+    test('refresh after a restart re-fetches the stored panel message', async () => {
+        const edits = [];
+        const message = { edit: async payload => edits.push(payload) };
+        const client = {
+            channels: {
+                fetch: async channelId => {
+                    assert.equal(channelId, 'chan-1');
+                    return { messages: { fetch: async id => (id === 'msg-1' ? message : null) } };
+                }
+            }
+        };
+        const panels = createPanelRegistry({
+            render: config => ({ content: `events: ${config.events.length}` }),
+            client,
+            repo: { setPanel: async () => {}, getPanel: async () => ({ channelId: 'chan-1', messageId: 'msg-1' }) }
+        });
+
+        await panels.refresh('g1', { events: [1] });
+
+        assert.deepEqual(edits, [{ content: 'events: 1' }]);
+        assert.equal(panels.has('g1'), true, 'the re-fetched message is cached');
+    });
+
+    test('a stored panel whose message is gone is cleared', async () => {
+        const cleared = [];
+        const panels = createPanelRegistry({
+            render: () => ({}),
+            client: {
+                channels: {
+                    fetch: async () => {
+                        throw new Error('Unknown Channel');
+                    }
+                }
+            },
+            repo: {
+                setPanel: async (...args) => cleared.push(args),
+                getPanel: async () => ({ channelId: 'chan-1', messageId: 'msg-1' })
+            }
+        });
+
+        await panels.refresh('g1', { events: [] });
+
+        assert.deepEqual(cleared, [['g1', null, null]]);
+        assert.equal(panels.has('g1'), false);
+    });
 });

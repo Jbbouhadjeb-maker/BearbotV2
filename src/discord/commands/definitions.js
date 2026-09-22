@@ -4,6 +4,7 @@ const STRING = ApplicationCommandOptionType.String;
 
 // Single source of truth for slash-command definitions.
 const commandDefinitions = [
+    { name: 'help', description: 'What this bot can do, and how to set it up' },
     { name: 'config', description: 'Open panel' },
     { name: 'today', description: "Show today's and tomorrow's reminders (UTC)" },
     {

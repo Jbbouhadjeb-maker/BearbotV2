@@ -39,7 +39,7 @@ const routes = [
             if (input.error) return interaction.reply(ephemeral(input.error));
 
             const userId = interaction.user.id;
-            const accounts = ctx.accounts.getUserAccounts(userId);
+            const accounts = await ctx.accounts.getUserAccounts(userId);
             const max = ctx.env.kingshot.maxAccountsPerUser;
 
             if (accounts.length >= max) {
@@ -48,7 +48,7 @@ const routes = [
             if (accounts.some(a => a.playerId === input.playerId)) {
                 return interaction.reply(ephemeral(`❌ This Player ID is already registered to your account.`));
             }
-            if (ctx.accounts.findAccountByPlayerId(input.playerId)) {
+            if (await ctx.accounts.findAccountByPlayerId(input.playerId)) {
                 return interaction.reply(
                     ephemeral(
                         `❌ This Player ID is already associated with another Discord account. If this is your account, contact an administrator.`
@@ -56,7 +56,7 @@ const routes = [
                 );
             }
 
-            const account = ctx.accounts.addAccount(userId, input.playerId, input.kingdom, input.name);
+            const account = await ctx.accounts.addAccount(userId, input.playerId, input.kingdom, input.name);
             return interaction.reply({ embeds: [buildAccountRegisteredEmbed(account)], flags: MessageFlags.Ephemeral });
         }
     },
@@ -66,7 +66,7 @@ const routes = [
         match: 'accounts',
         permission: null,
         async handle(interaction, ctx) {
-            const accounts = ctx.accounts.getUserAccounts(interaction.user.id);
+            const accounts = await ctx.accounts.getUserAccounts(interaction.user.id);
             if (accounts.length === 0) {
                 return interaction.reply(
                     ephemeral(`🎮 You have no registered Kingshot accounts. Use \`/register\` to add one!`)
@@ -84,10 +84,10 @@ const routes = [
             const accountId = interaction.options.getString('account_id');
             const userId = interaction.user.id;
 
-            const account = ctx.accounts.findAccount(userId, accountId);
+            const account = await ctx.accounts.findAccount(userId, accountId);
             if (!account) return interaction.reply(ephemeral(`❌ Account not found.`));
 
-            ctx.accounts.removeAccount(userId, accountId);
+            await ctx.accounts.removeAccount(userId, accountId);
             return interaction.reply(
                 ephemeral(`🗑️ Removed account **${account.name}** (Player ID: ${account.playerId})`)
             );
@@ -100,7 +100,7 @@ const routes = [
         permission: null,
         async handle(interaction, ctx) {
             const accountId = interaction.options.getString('account_id');
-            const account = ctx.accounts.findAccount(interaction.user.id, accountId);
+            const account = await ctx.accounts.findAccount(interaction.user.id, accountId);
             if (!account) return interaction.reply(ephemeral(`❌ Account not found.`));
             return interaction.showModal(buildEditAccountModal(account));
         }
@@ -121,16 +121,16 @@ const routes = [
             });
             if (input.error) return interaction.reply(ephemeral(input.error));
 
-            const account = ctx.accounts.findAccount(userId, accountId);
+            const account = await ctx.accounts.findAccount(userId, accountId);
             if (!account) return interaction.reply(ephemeral(`❌ Account not found.`));
 
             // Check if new Player ID is already in use by this user or another user
             if (input.playerId !== account.playerId) {
-                const accounts = ctx.accounts.getUserAccounts(userId);
+                const accounts = await ctx.accounts.getUserAccounts(userId);
                 if (accounts.some(a => a.playerId === input.playerId)) {
                     return interaction.reply(ephemeral(`❌ This Player ID is already registered to your account.`));
                 }
-                if (ctx.accounts.findAccountByPlayerId(input.playerId)) {
+                if (await ctx.accounts.findAccountByPlayerId(input.playerId)) {
                     return interaction.reply(
                         ephemeral(`❌ This Player ID is already associated with another Discord account.`)
                     );
@@ -138,7 +138,7 @@ const routes = [
             }
 
             const updated = { name: input.name || account.name, playerId: input.playerId, kingdom: input.kingdom };
-            ctx.accounts.updateAccount(userId, accountId, updated);
+            await ctx.accounts.updateAccount(userId, accountId, updated);
             return interaction.reply({ embeds: [buildAccountUpdatedEmbed(updated)], flags: MessageFlags.Ephemeral });
         }
     }

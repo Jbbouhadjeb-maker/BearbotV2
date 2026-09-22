@@ -1,0 +1,211 @@
+# BearTrapBot — event catalog SCHEMA (reference)
+#
+# This file documents the format. The real data lives in events-catalog.yaml.
+#
+# WHAT BELONGS HERE AND WHAT DOESN'T
+#
+#   The catalog describes WHAT AN EVENT IS: its name, which weeks and weekdays
+#   the game runs it on, and the sequence of things that happen during it.
+#
+#   It never contains a CALENDAR DATE. Dates belong to each alliance — when its
+#   Bear cycle started, which week of the rotation it is on.
+#
+#   Times are allowed, but only in two clearly-marked forms:
+#     - `fixed: true`  — the game sets this hour and nobody can change it
+#                        (KvK Castle Battle is 12:00-17:00 UTC for everyone)
+#     - `fixed: false` — a DEFAULT the alliance can edit
+#   Anything only the alliance knows — the hour it runs Bear, the legion times a
+#   vote decides — is not a value at all here. It is declared under `inputs`,
+#   and the bot asks for it.
+#
+# WEEKDAYS ARE GAME FACTS. The Swordland battle is always Sunday; Sanctuary
+# always starts Tuesday. Unlike a time, a weekday isn't the alliance's to pick.
+
+cycle:
+    # Facts about the 4-week rotation. The DATE the rotation started is not here:
+    # each server sets "this is week 1" once, in /config.
+    weeks: 4
+    week_starts_on: 1 # 0 = Sunday … 6 = Saturday
+
+events:
+    # ─────────────────────────────────────────────────────────────────────────
+    # EVENT FIELDS — every event needs: key, name, recurrence.
+    #
+    #   key                  Stable identifier, lower_snake_case. Never reused or
+    #                        renamed once shipped — it's what the database stores.
+    #   name                 What users see, e.g. "Swordland Showdown"
+    #   emoji                One emoji for the menu and the reminder
+    #   category             alliance | kingdom | server | personal   (optional,
+    #                        used to group the picker if the list gets long)
+    #   type                 battle | competition | special   (optional, mirrors
+    #                        how the in-game calendar classifies it)
+    #
+    #   recurrence           The rhythm. One of:
+    #                          daily     — every day
+    #                          weekly    — every week
+    #                          cycle     — only in certain weeks of the rotation
+    #                          interval  — every N hours (see interval_hours)
+    #                          once      — a single occurrence
+    #   cycle_weeks          Which weeks of the rotation, e.g. [1, 3]. REQUIRED
+    #                        for `cycle`; [1,2,3,4] means every week of it
+    #   interval_hours       REQUIRED for `interval`. 48 = every two days,
+    #                        whichever day the alliance starts from
+    #   start_day / end_day  Weekdays the event runs between, e.g. monday → sunday
+    #
+    #   default_lead_minutes How long BEFORE each phase to remind. One of
+    #                        0, 5, 10, 15, 20, 30. Defaults to 10 if omitted
+    #   description          One line shown in the picker
+    #   preparation          What players should do beforehand (optional)
+    #   notes                Anything unresolved — contradictions, open questions.
+    #                        Reviewers should read every `notes` in the data file
+    #   source               Where this came from, so a wrong entry is traceable
+    #   confidence           confirmed | uncertain
+    #
+    # INPUTS — values the BOT ASKS FOR, because only the alliance knows them
+    #
+    #   key                  Referenced by a phase's `time_from`
+    #   type                 time
+    #   label                What the prompt calls it
+    #   scope                setup          — asked once, when the event is added
+    #                                         (e.g. the two daily Bear times)
+    #                        per_occurrence — asked again every cycle, for values
+    #                                         that change (e.g. the legion times
+    #                                         a vote decides)
+    #   prompt_at            The phase whose reminder carries the prompt button.
+    #                        `per_occurrence` only
+    #
+    # PHASES — the moments within an event that deserve their own reminder.
+    # Omit entirely for a single-moment event.
+    #
+    #   key                  lower_snake_case, unique within the event
+    #   label                Short name, e.g. "Registration"
+    #   day_offset           Days after the event's start. The first day is 0.
+    #                        Use this OR `day`/`days`, not both
+    #   day                  A weekday the game pins this phase to, e.g. sunday
+    #   days                 Several weekdays, e.g. [tuesday, thursday] — one
+    #                        phase firing on each of them
+    #   repeat_days          Fire the SAME reminder on N consecutive days from
+    #                        day_offset. Two identical vote days are one phase
+    #                        with `repeat_days: 2`, not two phases
+    #   duration_days        How long the phase LASTS. Informational only —
+    #                        it describes the event, it does not create reminders.
+    #                        `repeat_days` is what produces them
+    #   audience             everyone | leaders. Use `leaders` for officer-only
+    #                        work, so members aren't pinged for it.
+    #                        At runtime: `leaders` resolves to the guild's leaders
+    #                        role in its officer channel, `everyone` to the normal
+    #                        mention role in the reminder channel. Both leader
+    #                        settings are optional and fall back to the main ones
+    #   time                 { utc: "12:00", fixed: true | false } — see the
+    #                        header. Omit when the alliance sets it
+    #   end_time_utc         When a fixed window closes (optional)
+    #   time_from            Take the time from an `inputs` key instead
+    #   action               What to actually do, shown in the reminder
+    #   lead_minutes         Override the event's default (optional)
+    # ─────────────────────────────────────────────────────────────────────────
+
+    # ── EXAMPLE 1: multi-day, with a value the bot has to ask for. The battle
+    #    time isn't known until the vote decides it, so it's an input. ─────────
+    - key: swordland_showdown
+      name: Swordland Showdown
+      emoji: ⚔️
+      category: kingdom
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: monday
+      end_day: sunday
+      default_lead_minutes: 10
+      description: Vote, register for a legion, then fight on Sunday.
+      inputs:
+          - key: legion_1_time
+            type: time
+            label: Legion 1 battle time
+            scope: per_occurrence
+            prompt_at: registration
+      phases:
+          - key: vote
+            label: Voting
+            day_offset: 0
+            repeat_days: 2 # same reminder on two days — one phase, not two
+            audience: everyone
+            time: { utc: '12:00', fixed: false } # a default; the alliance can change it
+            action: Cast your vote.
+          - key: registration
+            label: Registration
+            day_offset: 2
+            repeat_days: 2
+            audience: everyone
+            time: { utc: '12:00', fixed: false }
+            action: Submit your battle request to a legion.
+          - key: battle_legion_1
+            label: Battle — Legion 1
+            day: sunday # the game pins this, so it's a weekday not an offset
+            audience: everyone
+            time_from: legion_1_time # whatever the leaders entered
+            action: Be online for the Legion 1 battle.
+      source: observed
+      confidence: uncertain
+
+    # ── EXAMPLE 2: a fixed game window, and a leaders-only phase ─────────────
+    - key: kvk_castle_battle
+      name: KvK Castle Battle
+      emoji: 🏰
+      category: kingdom
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [4]
+      start_day: saturday
+      end_day: saturday
+      default_lead_minutes: 30
+      description: Castle battle against the matched kingdom.
+      phases:
+          - key: battle
+            label: Castle battle
+            day_offset: 0
+            audience: everyone
+            time: { utc: '12:00', fixed: true } # the game's hour, not ours
+            end_time_utc: '17:00'
+            action: Castle battle is open.
+          - key: rewards
+            label: Reward distribution
+            day_offset: 1
+            audience: leaders # members aren't pinged for this
+            action: Distribute the rewards.
+      source: observed
+      confidence: uncertain
+
+    # ── EXAMPLE 3: alliance-scheduled, so every time is an input ─────────────
+    - key: bear_trap
+      name: Bear Trap
+      emoji: 🐻
+      category: alliance
+      type: battle
+      recurrence: interval
+      interval_hours: 48
+      default_lead_minutes: 10
+      description: Alliance boss fight, twice a day, every two days.
+      inputs:
+          - key: bear_1_time
+            type: time
+            label: First Bear Trap time
+            scope: setup # stable once set, asked once
+          - key: bear_2_time
+            type: time
+            label: Second Bear Trap time
+            scope: setup
+      phases:
+          - key: bear_1
+            label: Bear Trap 1
+            day_offset: 0
+            audience: everyone
+            time_from: bear_1_time
+            action: Save stamina and keep troops home.
+          - key: bear_2
+            label: Bear Trap 2
+            day_offset: 0
+            audience: everyone
+            time_from: bear_2_time
+            action: Save stamina and keep troops home.
+      source: observed
+      confidence: confirmed

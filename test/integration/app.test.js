@@ -11,7 +11,8 @@ const {
     createFakeGiftCodes,
     createFakeRedeemer,
     createMemoryAccounts,
-    createMemoryGuildConfigStore
+    createMemoryGuildConfigStore,
+    createMemoryMeta
 } = require('../helpers/fakeContext');
 const { fakeInteraction } = require('../helpers/fakeInteraction');
 
@@ -60,6 +61,7 @@ function build({ envVars = {}, guilds = {}, redeemer = createFakeRedeemer(), exi
         client,
         guildConfigs,
         accounts: createMemoryAccounts(),
+        meta: createMemoryMeta(),
         giftCodes,
         redeemer,
         sources: [{ name: 'fake-source' }],
@@ -112,20 +114,21 @@ describe('app', () => {
         assert.equal(app.scanner.isRunning(), false);
     });
 
-    test('joining a guild resumes its schedule; leaving cancels it but keeps config', () => {
+    test('joining a guild resumes its schedule; leaving cancels it but keeps config', async () => {
         const { client, guildConfigs } = build({ guilds: { g1: { channelId: 'c1', events: [daily] } } });
 
         client.emit(Events.GuildCreate, { id: 'g1', name: 'Alliance' });
-        assert.equal(app.scheduler.jobsFor('g1').length, 1);
+        await waitFor(() => app.scheduler.jobsFor('g1').length === 1, 'schedule resumed');
 
         client.emit(Events.GuildDelete, { id: 'g1', name: 'Alliance' });
         assert.equal(app.scheduler.jobsFor('g1').length, 0);
         assert.equal(guildConfigs.dump().g1.events.length, 1);
     });
 
-    test('a brand-new guild gets a default config saved on join', () => {
+    test('a brand-new guild gets a default config saved on join', async () => {
         const { client, guildConfigs } = build();
         client.emit(Events.GuildCreate, { id: 'new-guild', name: 'New' });
+        await waitFor(() => guildConfigs.dump()['new-guild'], 'default config saved');
         assert.deepEqual(guildConfigs.dump()['new-guild'].events, []);
     });
 

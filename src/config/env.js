@@ -62,6 +62,7 @@ function loadEnv(source = process.env) {
     const env = {
         discordToken,
         devGuildId,
+        databasePath: readString(source, 'DATABASE_PATH') ?? './data/bearbot.db',
         logLevel: readEnum(source, 'LOG_LEVEL', 'info', LOG_LEVELS, errors),
         logFormat: readEnum(source, 'LOG_FORMAT', 'text', LOG_FORMATS, errors),
         autoRedeemEnabled: readBool(source, 'AUTO_REDEEM_ENABLED', true, errors),

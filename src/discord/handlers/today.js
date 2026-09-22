@@ -7,8 +7,8 @@ function createTodayRoutes({ clock = () => new Date() } = {}) {
             kind: 'command',
             match: 'today',
             permission: null, // read-only, open to everyone
-            handle(interaction, ctx) {
-                const config = ctx.guildConfigs.load(interaction.guildId);
+            async handle(interaction, ctx) {
+                const config = await ctx.guildConfigs.load(interaction.guildId);
                 return interaction.reply(buildTodayList(config, clock()));
             }
         }

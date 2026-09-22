@@ -1,0 +1,570 @@
+# BearTrapBot — event catalog (DRAFT)
+#
+# Schema reference and field docs: events-catalog.template.yaml
+#
+# SOURCES
+#   - Events marked `source: user` come from the maintainer's description of how
+#     their server actually runs them. These are `confidence: confirmed`.
+#   - Everything else comes from the kingshot.net calendar's own schedule data
+#     (fetched 2026-09-19), which gives the name, the rotation weeks and the
+#     start/end weekday — but no times and no phases. Those stay `uncertain`
+#     until someone who plays the event confirms them.
+#
+# NOTHING IN THIS FILE IS A CALENDAR DATE. Times appear only as either a
+# game-fixed window (`fixed: true`) or a suggested default the alliance edits.
+#
+# TO REVIEW: search for `confidence: uncertain` and `notes:`. The `notes` fields
+# are where the maintainer's description and the calendar disagree — those need a
+# decision, not a guess.
+#
+# ONLY `confidence: confirmed` ENTRIES ARE OFFERED IN THE PICKER. An `uncertain`
+# entry is parked, not broken: it stays here with whatever is known until someone
+# who plays the event confirms it, and cannot reach a user before then.
+#
+# HOW `audience` RESOLVES AT RUNTIME
+#   leaders  → the leaders role, in the officer channel
+#   everyone → the normal mention role, in the reminder channel
+# Both leader settings are optional. When a server hasn't set them, leader phases
+# fall back to the main channel and the normal mention, so nothing goes silent.
+
+cycle:
+    weeks: 4
+    week_starts_on: 1 # 0 = Sunday … 6 = Saturday
+
+events:
+    # ═══════════════════════════════════════════════════════════════════════
+    # CONFIRMED — described by the maintainer
+    # ═══════════════════════════════════════════════════════════════════════
+
+    - key: swordland_showdown
+      name: Swordland Showdown
+      emoji: ⚔️
+      category: kingdom
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: monday
+      end_day: sunday
+      default_lead_minutes: 10
+      description: Vote, register for a legion, then fight on Sunday.
+      inputs:
+          - key: legion_1_time
+            type: time
+            label: Legion 1 battle time
+            scope: per_occurrence
+            prompt_at: registration
+          - key: legion_2_time
+            type: time
+            label: Legion 2 battle time
+            scope: per_occurrence
+            prompt_at: registration
+      phases:
+          - key: vote
+            label: Voting
+            day_offset: 0
+            repeat_days: 2
+            audience: everyone
+            time: { utc: '12:00', fixed: false }
+            action: Cast your vote on the legion battle times!
+          - key: registration
+            label: Registration
+            day_offset: 2
+            repeat_days: 2
+            audience: everyone
+            time: { utc: '12:00', fixed: false }
+            action: Submit your battle request to legion you will be available for.
+            note: Carries the prompt for the two legion battle times, which the vote decides.
+          - key: battle_legion_1
+            label: Battle — Legion 1
+            day: sunday
+            audience: everyone
+            time_from: legion_1_time
+            action: Be online for the Legion 1 battle, burn them all!
+          - key: battle_legion_2
+            label: Battle — Legion 2
+            day: sunday
+            audience: everyone
+            time_from: legion_2_time
+            action: Be online for the Legion 2 battle, burn them all!
+      source: user
+      confidence: confirmed
+
+    - key: tri_alliance_clash
+      name: Tri-Alliance Clash
+      emoji: 🤝
+      category: kingdom
+      type: special
+      recurrence: cycle
+      cycle_weeks: [3]
+      start_day: monday
+      end_day: saturday
+      default_lead_minutes: 10
+      description: Like Swordland, but the battle lands on Saturday.
+      inputs:
+          - key: legion_1_time
+            type: time
+            label: Legion 1 battle time
+            scope: per_occurrence
+            prompt_at: registration
+          - key: legion_2_time
+            type: time
+            label: Legion 2 battle time
+            scope: per_occurrence
+            prompt_at: registration
+      phases:
+          - key: vote
+            label: Voting
+            day_offset: 0
+            repeat_days: 2
+            audience: everyone
+            time: { utc: '12:00', fixed: false }
+            action: Cast your vote on the legion battle times!
+          - key: registration
+            label: Registration
+            day_offset: 2
+            repeat_days: 2
+            audience: everyone
+            time: { utc: '12:00', fixed: false }
+            action: Submit your battle request to a legion.
+            note: Carries the prompt for the two legion battle times, which the vote decides.
+          - key: battle_legion_1
+            label: Battle — Legion 1
+            day: saturday
+            audience: everyone
+            time_from: legion_1_time
+            action: Be online for the Legion 1 battle! Kick them from buildings!
+          - key: battle_legion_2
+            label: Battle — Legion 2
+            day: saturday
+            audience: everyone
+            time_from: legion_2_time
+            action: Be online for the Legion 2 battle! Kick them from buildings!
+      source: user
+      confidence: confirmed
+
+    - key: bear_trap
+      name: Bear Trap
+      emoji: 🐻
+      category: alliance
+      type: battle
+      recurrence: interval
+      interval_hours: 48
+      default_lead_minutes: 10
+      description: Bear Trap, twice a day, every two days from your start day.
+      inputs:
+          - key: bear_1_time
+            type: time
+            label: First Bear Trap time
+            scope: setup
+          - key: bear_2_time
+            type: time
+            label: Second Bear Trap time
+            scope: setup
+      phases:
+          - key: bear_1
+            label: Bear Trap 1
+            day_offset: 0
+            audience: everyone
+            time_from: bear_1_time
+            action: Kick the bear peach hard!
+          - key: bear_2
+            label: Bear Trap 2
+            day_offset: 0
+            audience: everyone
+            time_from: bear_2_time
+            action: Kick the bear peach hard!
+      notes: >-
+          Not on the kingshot.net calendar — each alliance schedules it itself, so
+          both times and the start day come from the alliance.
+      source: user
+      confidence: confirmed
+
+    - key: sanctuary_battle
+      name: Sanctuary & Fortress
+      emoji: 🏰
+      category: alliance
+      type: special
+      recurrence: weekly
+      cycle_weeks: [1, 2, 3, 4]
+      start_day: tuesday
+      end_day: friday
+      default_lead_minutes: 15
+      description: Leaders register, members fight for the sanctuary, leaders hand out rewards.
+      phases:
+          - key: registration_1
+            label: Registration day 1
+            day_offset: 0
+            audience: leaders
+            action: Register the alliance for sanctuary and fortress.
+          - key: registration_2
+            label: Registration day 2
+            day_offset: 1
+            audience: leaders
+            action: Confirm the registration.
+          - key: participation
+            label: Sanctuary battle
+            day_offset: 2
+            audience: everyone
+            action: Join the rally for sanctuary battle!
+          - key: rewards
+            label: Reward distribution
+            day_offset: 3
+            audience: leaders
+            action: Distribute the rewards.
+      notes: Confirmed Tuesday→Friday — four days, one phase each.
+      source: user + kingshot.net calendar
+      confidence: confirmed
+
+    - key: kings_castle
+      name: King's Castle
+      emoji: 👑
+      category: server
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [2]
+      start_day: saturday
+      end_day: saturday
+      default_lead_minutes: 30
+      description: Castle battle inside your own server.
+      phases:
+          - key: battle
+            label: Castle battle
+            day_offset: 0
+            audience: everyone
+            time: { utc: '12:00', fixed: true }
+            end_time_utc: '17:00'
+            action: Castle battle is open — join the fight!
+      notes: >-
+          Known internally as the "internal castle battle" — confirmed to be the
+          same event the calendar calls King's Castle.
+      source: user + kingshot.net calendar
+      confidence: confirmed
+
+    - key: kvk_battle_phase
+      name: KvK Battle Phase
+      emoji: 🔥
+      category: kingdom
+      type: special
+      recurrence: cycle
+      cycle_weeks: [4]
+      start_day: saturday
+      end_day: monday
+      default_lead_minutes: 30
+      description: The KvK fighting window.
+      phases:
+          - key: battle_window
+            label: Battle phase opens
+            day_offset: 0
+            audience: everyone
+            time: { utc: '10:00', fixed: true }
+            end_time_utc: '22:00'
+            action: KvK battle phase is here! Shield up before 10 UTC or whenever you are away!
+          - key: triage
+            label: Field triage
+            day_offset: 0
+            duration_days: 2
+            audience: everyone
+            time: { utc: '22:00', fixed: true }
+            action: Battle phase is over — heal your troops.
+      notes: >-
+          The battle window is Saturday 10:00-22:00 UTC; triage opens at 22:00 for
+          healing troops and the calendar runs it through to Monday. Confirm the
+          exact hour triage closes if a closing reminder is wanted.
+      source: user + kingshot.net calendar
+      confidence: confirmed
+
+    - key: kvk_castle_battle
+      name: KvK Castle Battle
+      emoji: 🏰
+      category: kingdom
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [4]
+      start_day: saturday
+      end_day: saturday
+      default_lead_minutes: 30
+      description: Castle battle against the matched kingdom, inside the KvK window.
+      phases:
+          - key: battle
+            label: Castle battle
+            day_offset: 0
+            audience: everyone
+            time: { utc: '12:00', fixed: true }
+            end_time_utc: '17:00'
+            action: KvK castle battle is open.
+      notes: Sits inside the KvK battle phase window (10:00-22:00 UTC).
+      source: user + kingshot.net calendar
+      confidence: confirmed
+
+    - key: alliance_championship
+      name: Alliance Championship
+      emoji: 🛡️
+      category: alliance
+      type: competition
+      recurrence: weekly
+      cycle_weeks: [1, 2, 3, 4]
+      start_day: monday
+      end_day: sunday
+      default_lead_minutes: 15
+      description: Members register and compete for two days; leaders run it from there.
+      phases:
+          - key: registration
+            label: Registration
+            day_offset: 0
+            repeat_days: 2
+            audience: everyone
+            action: Add/update your formation as instructed by your alliance leaders!
+          - key: leader_operation
+            label: Leader operation
+            day_offset: 2
+            repeat_days: 5
+            audience: leaders
+            action: Review and adjust the formation.
+      notes: >-
+          Leaders act every day once registration closes, so days 3-7 are separate
+          daily reminders rather than one covering the rest of the week.
+      source: user
+      confidence: confirmed
+
+    - key: vikings_vengeance
+      name: Vikings Vengeance
+      emoji: 🪓
+      category: alliance
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [2, 4]
+      start_day: tuesday
+      end_day: thursday
+      default_lead_minutes: 10
+      description: Viking hunts — the alliance sets the time.
+      inputs:
+          - key: viking_time
+            type: time
+            label: Viking time
+            scope: setup
+      phases:
+          - key: hunt
+            label: Viking hunt
+            days: [tuesday, thursday]
+            audience: everyone
+            time_from: viking_time
+            action: Reinforce your friends and be online for viking!
+      notes: >-
+          Tuesday and Thursday only — Wednesday is not active, despite the
+          calendar showing the event as Tuesday→Thursday.
+      source: user + kingshot.net calendar
+      confidence: confirmed
+
+    # ═══════════════════════════════════════════════════════════════════════
+    # STUBS — name, weeks and days from the kingshot.net calendar only.
+    # No phases or times invented. Add phases, or delete the ones nobody
+    # wants reminders for.
+    # ═══════════════════════════════════════════════════════════════════════
+
+    - key: alliance_brawl
+      name: Alliance Brawl
+      emoji: 👊
+      category: alliance
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [1]
+      start_day: monday
+      end_day: sunday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: alliance_mobilization
+      name: Alliance Mobilization
+      emoji: 📋
+      category: alliance
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [3]
+      start_day: monday
+      end_day: saturday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: desert_trial
+      name: Desert Trial / Champion's Way
+      emoji: 🏜️
+      category: server
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: wednesday
+      end_day: friday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: armament_competition_1
+      name: Armament Competition 1
+      emoji: ⚒️
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: monday
+      end_day: tuesday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: armament_competition_2
+      name: Armament Competition 2
+      emoji: ⚒️
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: friday
+      end_day: saturday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: officer_project_1
+      name: Officer Project 1
+      emoji: 🎖️
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [1, 3]
+      start_day: wednesday
+      end_day: thursday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: officer_project_2
+      name: Officer Project 2
+      emoji: 🎖️
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [1, 2, 3]
+      start_day: monday
+      end_day: tuesday
+      notes: >-
+          Days corrected to Monday→Tuesday by the maintainer; the calendar's own
+          data is inconsistent (Sunday→Monday in weeks 1 and 3, Monday→Monday in
+          week 2). Still a stub: no phases or times defined yet.
+      source: user + kingshot.net calendar
+      confidence: uncertain
+
+    - key: fishing
+      name: Fishing
+      emoji: 🎣
+      category: personal
+      type: special
+      recurrence: cycle
+      cycle_weeks: [1]
+      start_day: tuesday
+      end_day: thursday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: champagne_fair
+      name: Champagne Fair
+      emoji: 🥂
+      category: personal
+      type: special
+      recurrence: cycle
+      cycle_weeks: [1]
+      start_day: monday
+      end_day: tuesday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: all_out
+      name: All Out
+      emoji: 💥
+      category: server
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [2, 4]
+      start_day: friday
+      end_day: saturday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: golden_glaives
+      name: Golden Glaives
+      emoji: 🗡️
+      category: server
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [2, 4]
+      start_day: monday
+      end_day: tuesday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: eternitys_reach
+      name: Eternity's Reach
+      emoji: 🌌
+      category: server
+      type: battle
+      recurrence: cycle
+      cycle_weeks: [2, 4]
+      start_day: tuesday
+      end_day: tuesday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: defeat_beasts
+      name: Defeat Beasts
+      emoji: 🐗
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [2, 4]
+      start_day: tuesday
+      end_day: wednesday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: strongest_governor
+      name: Strongest Governor
+      emoji: 🏆
+      category: personal
+      type: competition
+      recurrence: cycle
+      cycle_weeks: [2]
+      start_day: monday
+      end_day: sunday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: kvk_matchmaking
+      name: KvK Matchmaking
+      emoji: 🔎
+      category: kingdom
+      type: special
+      recurrence: cycle
+      cycle_weeks: [3]
+      start_day: saturday
+      end_day: sunday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: kvk_prep_phase
+      name: KvK Prep Phase
+      emoji: 🛠️
+      category: kingdom
+      type: special
+      recurrence: cycle
+      cycle_weeks: [4]
+      start_day: monday
+      end_day: friday
+      source: kingshot.net calendar
+      confidence: uncertain
+
+    - key: mystic_divination
+      name: Mystic Divination
+      emoji: 🔮
+      category: personal
+      type: special
+      recurrence: cycle
+      cycle_weeks: [3]
+      start_day: friday
+      end_day: saturday
+      source: kingshot.net calendar
+      confidence: uncertain

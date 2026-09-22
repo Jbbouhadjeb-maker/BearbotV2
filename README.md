@@ -164,7 +164,7 @@ The bot includes a **multi-account Kingshot system** that allows each Discord us
 ### Configuration
 
 The scanner is enabled by default and runs every **15 minutes** (configurable).
-Discovered codes are stored in `data/giftcodes.json`.
+Discovered codes are stored in the database (`data/bearbot.db` by default).
 
 ### Limitations & Important Notes
 
@@ -173,46 +173,37 @@ Discovered codes are stored in `data/giftcodes.json`.
 - **Account limits**: Each Discord user can register up to 20 Kingshot accounts
 - **Passwords are never stored**: The system only stores Player ID and Kingdom; it never asks for or stores your Kingshot password
 - **One Player ID per user**: Each Kingshot Player ID can only be registered to one Discord account. Attempting to register an already-used Player ID will be rejected
-- **Data persistence**: All accounts and codes are stored in JSON files in the `data/` folder, which survives bot restarts
+- **Data persistence**: All settings, accounts and codes are stored in a SQLite database in the `data/` folder, which survives bot restarts
 
 ### Data Storage
 
-Player accounts are stored in `data/players.json`:
-```json
-{
-  "DISCORD_USER_ID": {
-    "accounts": [
-      {
-        "id": "uuid",
-        "name": "Main",
-        "playerId": "123456789",
-        "kingdom": "1234",
-        "createdAt": "...",
-        "updatedAt": "..."
-      }
-    ]
-  }
-}
+Everything lives in one SQLite database, `data/bearbot.db` by default (set
+`DATABASE_PATH` to move it). It is created on first start and the schema is
+migrated automatically.
+
+> **Want to look inside?** [docs/DATABASE.md](docs/DATABASE.md) covers opening the
+> database, what every table holds, and a query per feature for checking that your
+> data really saved.
+
+| Table | Holds |
+|---|---|
+| `guilds` | Per-server settings: the server name, reminder channel, mention role, timezone, interval start date, and where the `/config` panel message lives |
+| `events` | Each server's reminder events, in panel order |
+| `accounts` | Registered Kingshot accounts. `player_id` is unique across all Discord users |
+| `gift_codes` | Discovered codes with their source and status |
+| `redeem_attempts` | One row per code and account: the result of each redemption |
+| `meta` | Bookkeeping: the JSON import marker and the slash-command hash |
+
+**Upgrading from the JSON version.** On the first start, any existing
+`config.json`, `data/players.json` and `data/giftcodes.json` are imported
+automatically and then left untouched. To preview the import first:
+
+```bash
+npm run db:import -- --dry-run
 ```
 
-Gift codes are stored in `data/giftcodes.json`:
-```json
-{
-  "CODE123": {
-    "code": "CODE123",
-    "firstSeenAt": "...",
-    "lastSeenAt": "...",
-    "source": "discord",
-    "status": "new",
-    "redeemResults": {
-      "PLAYER_ID_KINGDOM": {
-        "status": "success",
-        "timestamp": "..."
-      }
-    }
-  }
-}
-```
+Back up the bot with `sqlite3 data/bearbot.db ".backup 'data/backup.db'"`, which is
+safe even while it's running.
 
 ---
 
@@ -233,11 +224,11 @@ Gift codes are stored in `data/giftcodes.json`:
 
 ## Scaling to 1,000 Discord servers
 
-The current JSON files are suitable for a small deployment, but they are not a safe long-term source of truth when many servers and users update data at the same time. Each request reads and rewrites the complete file, so multiple bot instances can overwrite each other's changes and create data desynchronization.
+SQLite handles a single bot instance safely: writes are transactional and one account's redemption no longer rewrites every stored code. It is still a single-file, single-host database, so several bot instances cannot share it.
 
 Before targeting 1,000 servers, the production structure should include:
 
-- A real database such as PostgreSQL.
+- A networked database such as PostgreSQL (the repositories in `src/storage/repos/` are async so another adapter can be added behind them).
 - Transactions or optimistic locking for concurrent updates.
 - Distributed locks or a dedicated job queue for reminders.
 - A controlled redemption queue for Kingshot requests.

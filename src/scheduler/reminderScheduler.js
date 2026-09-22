@@ -138,17 +138,19 @@ function createReminderScheduler({ client, store, logger, onGuildChanged = async
                     continue;
                 }
 
-                const job = schedule.scheduleJob(fire, () => {
+                const job = schedule.scheduleJob(fire, async () => {
                     logger.info(`🔔 [${guildId}] "${ev.name}" (one-time) firing`);
                     send(buildMessage(ev));
-                    // Auto-remove the event after it fires.
-                    const gc = store.load(guildId);
-                    gc.events = (gc.events || []).filter(e => e.id !== ev.id);
-                    store.save(guildId, gc);
-                    scheduleGuild(guildId, gc);
-                    Promise.resolve(onGuildChanged(guildId, gc)).catch(err =>
-                        logger.warn(`⚠️  [${guildId}] panel refresh failed:`, err.message)
-                    );
+                    try {
+                        // Auto-remove the event after it fires.
+                        const gc = await store.load(guildId);
+                        gc.events = (gc.events || []).filter(e => e.id !== ev.id);
+                        await store.save(guildId, gc);
+                        scheduleGuild(guildId, gc);
+                        await onGuildChanged(guildId, gc);
+                    } catch (err) {
+                        logger.warn(`⚠️  [${guildId}] cleanup after one-time event failed:`, err.message);
+                    }
                 });
                 if (job) {
                     jobs[guildId].push({ ev, job });
