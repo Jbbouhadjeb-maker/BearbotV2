@@ -7,7 +7,7 @@ const routes = [
         match: 'config',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             await interaction.reply(buildPanel(config));
             ctx.panels.set(interaction.guildId, await interaction.fetchReply());
         }

@@ -25,7 +25,7 @@ function createSettingsRoutes({ clock = () => new Date() } = {}) {
             match: id => Object.hasOwn(START_OFFSETS, id),
             permission: 'ManageGuild',
             async handle(interaction, ctx) {
-                const config = ctx.guildConfigs.load(interaction.guildId);
+                const config = await ctx.guildConfigs.load(interaction.guildId);
                 // Store a plain UTC calendar date ("YYYY-MM-DD"), not an instant. Storing a
                 // timestamp made the panel render the day in the viewer's local zone, so a
                 // UTC+offset user saw "today" while the stored UTC day was the day before —
@@ -56,7 +56,7 @@ function createSettingsRoutes({ clock = () => new Date() } = {}) {
             match: 'channel_select',
             permission: 'ManageGuild',
             async handle(interaction, ctx) {
-                const config = ctx.guildConfigs.load(interaction.guildId);
+                const config = await ctx.guildConfigs.load(interaction.guildId);
                 config.channelId = interaction.values[0];
                 await persistGuildConfig(ctx, interaction.guildId, config);
                 return interaction.update({ content: '✅ Channel set', components: [] });
@@ -68,7 +68,7 @@ function createSettingsRoutes({ clock = () => new Date() } = {}) {
             match: 'role_select',
             permission: 'ManageGuild',
             async handle(interaction, ctx) {
-                const config = ctx.guildConfigs.load(interaction.guildId);
+                const config = await ctx.guildConfigs.load(interaction.guildId);
                 config.mentionRole = interaction.values[0];
                 await persistGuildConfig(ctx, interaction.guildId, config);
                 return interaction.update({ content: '✅ Role set', components: [] });

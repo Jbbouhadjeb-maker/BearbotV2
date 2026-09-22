@@ -18,9 +18,9 @@ function limitReached() {
 }
 
 // Loads the guild config and the event addressed by an "evt:<id>:<action>" custom ID.
-function loadEvent(interaction, ctx) {
+async function loadEvent(interaction, ctx) {
     const [, evId, action] = parseCustomId(interaction.customId);
-    const config = ctx.guildConfigs.load(interaction.guildId);
+    const config = await ctx.guildConfigs.load(interaction.guildId);
     return { config, ev: findEvent(config, evId), evId, action };
 }
 
@@ -31,7 +31,7 @@ const routes = [
         match: 'evt_add',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             if (config.events.length >= MAX_EVENTS) return interaction.reply(limitReached());
             return interaction.showModal(buildNameTimeModal('evt_addmodal'));
         }
@@ -42,7 +42,7 @@ const routes = [
         match: id => id === 'evt_edit' || id === 'evt_remove',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             if (!config.events.length) {
                 return interaction.reply({
                     content: 'No events yet. Use **➕ Add Event** first.',
@@ -60,7 +60,7 @@ const routes = [
         match: id => id.startsWith('evt:'),
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const { config, ev, evId, action } = loadEvent(interaction, ctx);
+            const { config, ev, evId, action } = await loadEvent(interaction, ctx);
             if (!ev) return interaction.update({ content: EVENT_GONE, components: [] });
 
             if (action === 'nametime') {
@@ -90,7 +90,7 @@ const routes = [
         match: 'evt_edit_select',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             const ev = findEvent(config, interaction.values[0]);
             if (!ev) return interaction.update({ content: EVENT_GONE, components: [] });
             return interaction.update(buildEventEditor(ev));
@@ -102,7 +102,7 @@ const routes = [
         match: 'evt_remove_select',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             const ev = findEvent(config, interaction.values[0]);
             if (!ev) return interaction.update({ content: EVENT_GONE, components: [] });
             config.events = config.events.filter(e => e.id !== ev.id);
@@ -116,7 +116,7 @@ const routes = [
         match: id => id.startsWith('evt:'),
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const { config, ev, action: field } = loadEvent(interaction, ctx);
+            const { config, ev, action: field } = await loadEvent(interaction, ctx);
             if (!ev) return interaction.update({ content: EVENT_GONE, components: [] });
 
             const values = interaction.values;
@@ -136,7 +136,7 @@ const routes = [
         match: 'evt_addmodal',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const config = ctx.guildConfigs.load(interaction.guildId);
+            const config = await ctx.guildConfigs.load(interaction.guildId);
             const name = interaction.fields.getTextInputValue('name').trim();
             const time = interaction.fields.getTextInputValue('time').trim();
             const message = interaction.fields.getTextInputValue('message').trim();
@@ -160,7 +160,7 @@ const routes = [
         match: id => id.startsWith('evt:'),
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const { config, ev, action: field } = loadEvent(interaction, ctx);
+            const { config, ev, action: field } = await loadEvent(interaction, ctx);
             if (!ev) return interaction.reply({ content: EVENT_GONE, flags: MessageFlags.Ephemeral });
 
             if (field === 'nametime') {

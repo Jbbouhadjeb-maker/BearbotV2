@@ -18,7 +18,7 @@ const routes = [
         match: 'giftcodes',
         permission: null,
         async handle(interaction, ctx) {
-            const codeList = Object.values(ctx.giftCodes.getAllCodes());
+            const codeList = Object.values(await ctx.giftCodes.getAllCodes());
             if (codeList.length === 0) {
                 return interaction.reply(ephemeral(`🎁 No gift codes have been discovered yet.`));
             }
@@ -31,7 +31,7 @@ const routes = [
         match: 'giftcode-status',
         permission: 'ManageGuild',
         async handle(interaction, ctx) {
-            const stats = ctx.giftCodes.getStats();
+            const stats = await ctx.giftCodes.getStats();
             return interaction.reply({ embeds: [buildScannerStatusEmbed(stats)], flags: MessageFlags.Ephemeral });
         }
     },
@@ -41,7 +41,7 @@ const routes = [
         match: 'redeem',
         permission: null,
         async handle(interaction, ctx) {
-            const accounts = ctx.accounts.getUserAccounts(interaction.user.id);
+            const accounts = await ctx.accounts.getUserAccounts(interaction.user.id);
             if (accounts.length === 0) {
                 return interaction.reply(
                     ephemeral(`❌ You have no registered Kingshot accounts. Use \`/register\` first!`)
@@ -51,7 +51,7 @@ const routes = [
             const codeValidation = validation.validateGiftCode(interaction.options.getString('code'));
             if (!codeValidation.valid) return interaction.reply(ephemeral(`❌ ${codeValidation.error}`));
 
-            if (!ctx.giftCodes.getCodeStatus(codeValidation.value)) {
+            if (!(await ctx.giftCodes.getCodeStatus(codeValidation.value))) {
                 return interaction.reply(ephemeral(`❌ This code doesn't exist in our database yet.`));
             }
 
@@ -70,9 +70,9 @@ const routes = [
         async handle(interaction, ctx) {
             const [, code] = parseCustomId(interaction.customId);
             const selectedIds = interaction.values;
-            const selectedAccounts = ctx.accounts
-                .getUserAccounts(interaction.user.id)
-                .filter(a => selectedIds.includes(a.id));
+            const selectedAccounts = (await ctx.accounts.getUserAccounts(interaction.user.id)).filter(a =>
+                selectedIds.includes(a.id)
+            );
 
             if (selectedAccounts.length === 0) {
                 return interaction.reply(ephemeral(`❌ No valid accounts selected.`));

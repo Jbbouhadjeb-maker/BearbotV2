@@ -3,6 +3,8 @@ require('dotenv').config({ quiet: true });
 const { createApp } = require('./app');
 const { loadEnv } = require('./config/env');
 const { createLogger } = require('./lib/logger');
+const { openDb } = require('./storage/db');
+const { importJsonIfNeeded } = require('./storage/importJson');
 
 let env;
 try {
@@ -13,7 +15,9 @@ try {
 }
 
 const logger = createLogger({ level: env.logLevel, format: env.logFormat });
-const app = createApp({ env, logger });
+
+const db = openDb(env.databasePath, { logger });
+const app = createApp({ env, logger, db });
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, async () => {
@@ -32,7 +36,14 @@ process.on('uncaughtException', async err => {
     process.exit(1);
 });
 
-app.start().catch(err => {
-    logger.error('❌ Login failed:', err.message);
+// The one-time JSON import runs before the bot logs in, so the first ready event
+// already sees the imported guilds.
+async function main() {
+    await importJsonIfNeeded(db, { logger });
+    await app.start();
+}
+
+main().catch(err => {
+    logger.error('❌ Startup failed:', err.message);
     process.exit(1);
 });

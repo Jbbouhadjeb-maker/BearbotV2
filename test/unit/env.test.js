@@ -9,6 +9,7 @@ describe('loadEnv', () => {
         assert.deepEqual(env, {
             discordToken: 'abc',
             devGuildId: null,
+            databasePath: './data/bearbot.db',
             logLevel: 'info',
             logFormat: 'text',
             autoRedeemEnabled: true,

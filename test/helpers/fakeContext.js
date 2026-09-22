@@ -2,30 +2,59 @@ const { loadEnv } = require('../../src/config/env');
 const { getGuildConfig } = require('../../src/domain/guildConfig');
 const { silentLogger } = require('../../src/lib/logger');
 
-// In-memory equivalent of storage/guildConfigStore.
+// In-memory equivalent of storage/repos/guilds
+// (kept honest by test/integration/storage.contract.test.js).
 function createMemoryGuildConfigStore(initial = {}) {
     let data = structuredClone(initial);
+    const panels = new Map();
+    const names = new Map();
     return {
         loadAll: () => structuredClone(data),
-        load: guildId => getGuildConfig(structuredClone(data), guildId),
-        save: (guildId, config) => {
+        load: async guildId => ({
+            ...getGuildConfig(structuredClone(data), guildId),
+            name: names.get(guildId) ?? null
+        }),
+        save: async (guildId, config) => {
             data[guildId] = structuredClone(config);
         },
+        listGuildIds: async () => Object.keys(data),
+        setName: async (guildId, name) => {
+            if (!name || names.get(guildId) === name) return false;
+            names.set(guildId, name);
+            return true;
+        },
+        getName: async guildId => names.get(guildId) ?? null,
+        setPanel: async (guildId, channelId, messageId) => {
+            if (!channelId || !messageId) panels.delete(guildId);
+            else panels.set(guildId, { channelId, messageId });
+        },
+        getPanel: async guildId => panels.get(guildId) ?? null,
         dump: () => data
     };
 }
 
-// In-memory equivalent of storage/jsonStorage's account API
-// (kept honest by test/integration/accountStorage.contract.test.js).
+// In-memory equivalent of storage/repos/meta.
+function createMemoryMeta(initial = {}) {
+    const values = new Map(Object.entries(initial));
+    return {
+        get: async key => values.get(key) ?? null,
+        set: async (key, value) => {
+            values.set(key, value);
+        },
+        dump: () => Object.fromEntries(values)
+    };
+}
+
+// In-memory equivalent of storage/repos/accounts
+// (kept honest by test/integration/storage.contract.test.js).
 function createMemoryAccounts() {
     const users = {};
     let seq = 0;
     const copy = a => (a ? { ...a } : a);
 
     return {
-        ensureDataDir() {},
-        getUserAccounts: userId => (users[userId]?.accounts ?? []).map(copy),
-        addAccount(userId, playerId, kingdom, name = null) {
+        getUserAccounts: async userId => (users[userId]?.accounts ?? []).map(copy),
+        async addAccount(userId, playerId, kingdom, name = null) {
             users[userId] ??= { accounts: [] };
             const now = new Date().toISOString();
             const account = {
@@ -39,23 +68,21 @@ function createMemoryAccounts() {
             users[userId].accounts.push(account);
             return copy(account);
         },
-        updateAccount(userId, accountId, updates) {
+        async updateAccount(userId, accountId, updates) {
             const account = users[userId]?.accounts.find(a => a.id === accountId);
             if (!account) return null;
             Object.assign(account, updates, { updatedAt: new Date().toISOString() });
             return copy(account);
         },
-        removeAccount(userId, accountId) {
+        async removeAccount(userId, accountId) {
             const list = users[userId]?.accounts;
             if (!list) return false;
             const before = list.length;
             users[userId].accounts = list.filter(a => a.id !== accountId);
             return users[userId].accounts.length < before;
         },
-        // Mirrors jsonStorage: null for an unknown user, undefined for an unknown account.
-        findAccount: (userId, accountId) =>
-            users[userId] ? copy(users[userId].accounts.find(a => a.id === accountId)) : null,
-        findAccountByPlayerId(playerId) {
+        findAccount: async (userId, accountId) => copy(users[userId]?.accounts.find(a => a.id === accountId)) ?? null,
+        async findAccountByPlayerId(playerId) {
             for (const [discordUserId, user] of Object.entries(users)) {
                 const account = user.accounts.find(a => a.playerId === playerId);
                 if (account) return { discordUserId, account: copy(account) };
@@ -88,9 +115,9 @@ function createFakePanels() {
 function createFakeGiftCodes({ codes = {}, stats = {} } = {}) {
     return {
         codes,
-        getAllCodes: () => codes,
-        getCodeStatus: code => codes[code] || null,
-        getStats: () => ({
+        getAllCodes: async () => codes,
+        getCodeStatus: async code => codes[code] || null,
+        getStats: async () => ({
             lastScanTime: null,
             scanCount: 0,
             totalCodesFound: 0,
@@ -124,6 +151,7 @@ function createTestContext({ guilds = {}, envVars = {}, ...overrides } = {}) {
         logger: silentLogger,
         client: null,
         guildConfigs: createMemoryGuildConfigStore(guilds),
+        meta: createMemoryMeta(),
         scheduler: createFakeScheduler(),
         panels: createFakePanels(),
         accounts: createMemoryAccounts(),
@@ -135,6 +163,7 @@ function createTestContext({ guilds = {}, envVars = {}, ...overrides } = {}) {
 
 module.exports = {
     createMemoryGuildConfigStore,
+    createMemoryMeta,
     createMemoryAccounts,
     createFakeScheduler,
     createFakePanels,

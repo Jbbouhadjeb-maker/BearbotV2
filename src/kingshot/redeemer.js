@@ -1,4 +1,3 @@
-const storage = require('../storage/jsonStorage');
 const KingshotAutoRedeem = require('./autoRedeem');
 
 /**
@@ -7,7 +6,9 @@ const KingshotAutoRedeem = require('./autoRedeem');
  * Simulates real user interactions to bypass CAPTCHA
  */
 class KingshotRedeemer {
-    constructor() {
+    // `repo` is the gift-codes repository (storage/repos/giftCodes.js).
+    constructor({ repo } = {}) {
+        this.repo = repo;
         this.autoRedeem = new KingshotAutoRedeem();
         this.config = {
             maxRedemptionsPerSecond: 0.5, // One redemption per 2 seconds
@@ -51,8 +52,8 @@ class KingshotRedeemer {
     /**
      * Check if a code has already been redeemed for a specific account
      */
-    hasBeenRedeemed(code, playerId, kingdom) {
-        const codeData = storage.getGiftCode(code);
+    async hasBeenRedeemed(code, playerId, kingdom) {
+        const codeData = await this.repo.get(code);
         if (!codeData) {
             return false;
         }
@@ -66,8 +67,8 @@ class KingshotRedeemer {
     /**
      * Get the history of a code for a specific account
      */
-    getRedemptionHistory(code, playerId, kingdom) {
-        const codeData = storage.getGiftCode(code);
+    async getRedemptionHistory(code, playerId, kingdom) {
+        const codeData = await this.repo.get(code);
         if (!codeData) {
             return null;
         }
@@ -98,13 +99,13 @@ class KingshotRedeemer {
                 message: `Rate limited. Please wait ${waitTime}s before next redemption.`
             };
             this.stats.skippedCount++;
-            storage.recordRedeemAttempt(code, playerId, kingdom, result);
+            await this.repo.recordAttempt(code, playerId, kingdom, result);
             return result;
         }
 
         // Check if already redeemed for this account
-        if (this.hasBeenRedeemed(code, playerId, kingdom)) {
-            const history = this.getRedemptionHistory(code, playerId, kingdom);
+        if (await this.hasBeenRedeemed(code, playerId, kingdom)) {
+            const history = await this.getRedemptionHistory(code, playerId, kingdom);
             const result = {
                 status: history.status,
                 message: history.message || 'This code has already been used on this account.'
@@ -133,7 +134,7 @@ class KingshotRedeemer {
             this.lastRedemptionTime = now;
 
             // Record the attempt in storage
-            storage.recordRedeemAttempt(code, playerId, kingdom, result);
+            await this.repo.recordAttempt(code, playerId, kingdom, result);
 
             return result;
         } catch (error) {
@@ -147,7 +148,7 @@ class KingshotRedeemer {
             this.stats.failureCount++;
             this.lastRedemptionTime = now;
 
-            storage.recordRedeemAttempt(code, playerId, kingdom, result);
+            await this.repo.recordAttempt(code, playerId, kingdom, result);
 
             return result;
         }

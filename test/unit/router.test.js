@@ -32,9 +32,9 @@ const GUILD = {
 };
 
 // A member's own account + a known gift code, so member flows can complete.
-function memberHarness() {
+async function memberHarness() {
     const h = createHarness({ guilds: GUILD });
-    const account = h.ctx.accounts.addAccount('user-1', '123456', '1234', 'Main');
+    const account = await h.ctx.accounts.addAccount('user-1', '123456', '1234', 'Main');
     h.ctx.giftCodes.codes.GIFT2026 = { code: 'GIFT2026', status: 'new', firstSeenAt: '2026-09-01T00:00:00Z' };
     return { ...h, account };
 }
@@ -65,7 +65,7 @@ describe('router permissions', () => {
         const label = spec.name || spec.customId;
 
         test(`member is denied: ${label}`, async () => {
-            const h = memberHarness();
+            const h = await memberHarness();
             const before = structuredClone(h.ctx.guildConfigs.dump());
             const i = await h.send({ ...spec, admin: false });
 
@@ -77,7 +77,7 @@ describe('router permissions', () => {
         });
 
         test(`admin is allowed: ${label}`, async () => {
-            const h = memberHarness();
+            const h = await memberHarness();
             const i = await h.send({ ...spec, admin: true });
             assert.equal(i.calls.length, 1);
             assert.notEqual(i.calls[0].payload?.content, DENIED_MESSAGE);
@@ -86,7 +86,7 @@ describe('router permissions', () => {
 
     // Regression for PRD bug #1: these used to hit the Manage Server gate.
     test('member can finish /redeem by selecting accounts', async () => {
-        const h = memberHarness();
+        const h = await memberHarness();
         const i = await h.send({
             kind: 'stringSelect',
             customId: 'kingshot_redeem_select:GIFT2026',
@@ -98,14 +98,14 @@ describe('router permissions', () => {
     });
 
     test('member can submit the edit-account modal', async () => {
-        const h = memberHarness();
+        const h = await memberHarness();
         const i = await h.send({
             kind: 'modal',
             customId: `kingshot_edit_account:${h.account.id}`,
             fields: { name: 'Farm', player_id: '123456', kingdom: '99' }
         });
         assert.equal(i.calls[0].payload.embeds[0].data.title, '✅ Account Updated');
-        assert.equal(h.ctx.accounts.findAccount('user-1', h.account.id).kingdom, '99');
+        assert.equal((await h.ctx.accounts.findAccount('user-1', h.account.id)).kingdom, '99');
     });
 
     for (const spec of [
@@ -118,7 +118,7 @@ describe('router permissions', () => {
         { kind: 'command', name: 'remove-account', options: { account_id: 'acc-1' } }
     ]) {
         test(`member is allowed: /${spec.name}`, async () => {
-            const h = memberHarness();
+            const h = await memberHarness();
             const i = await h.send(spec);
             assert.equal(i.calls.length, 1);
             assert.notEqual(i.calls[0].payload?.content, DENIED_MESSAGE);

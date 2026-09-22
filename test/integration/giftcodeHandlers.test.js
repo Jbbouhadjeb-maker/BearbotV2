@@ -71,10 +71,10 @@ describe('/giftcode-status', () => {
 });
 
 describe('/redeem', () => {
-    function harness() {
+    async function harness() {
         const h = createHarness({ giftCodes: createFakeGiftCodes({ codes: CODES }) });
-        const main = h.ctx.accounts.addAccount('user-1', '111', '1', 'Main');
-        const farm = h.ctx.accounts.addAccount('user-1', '222', '2', 'Farm');
+        const main = await h.ctx.accounts.addAccount('user-1', '111', '1', 'Main');
+        const farm = await h.ctx.accounts.addAccount('user-1', '222', '2', 'Farm');
         return { ...h, main, farm };
     }
 
@@ -85,19 +85,19 @@ describe('/redeem', () => {
     });
 
     test('validates the code', async () => {
-        const h = harness();
+        const h = await harness();
         const i = await h.send({ kind: 'command', name: 'redeem', options: { code: 'no-dashes!' } });
         assert.equal(content(i), '❌ Gift code must contain only letters and numbers.');
     });
 
     test('requires the code to be known', async () => {
-        const h = harness();
+        const h = await harness();
         const i = await h.send({ kind: 'command', name: 'redeem', options: { code: 'UNKNOWN1' } });
         assert.equal(content(i), "❌ This code doesn't exist in our database yet.");
     });
 
     test('offers a multi-select of my accounts (code normalised)', async () => {
-        const h = harness();
+        const h = await harness();
         const i = await h.send({ kind: 'command', name: 'redeem', options: { code: ' gift2026 ' } });
         const { payload } = onlyCall(i);
         assert.equal(payload.content, '🎁 Select which accounts to redeem **`GIFT2026`** on:');
@@ -115,7 +115,7 @@ describe('/redeem', () => {
     });
 
     test('redeems on the selected accounts and reports each result', async () => {
-        const h = harness();
+        const h = await harness();
         h.ctx.redeemer = createFakeRedeemer(({ playerId }) =>
             playerId === '111'
                 ? { status: 'success', message: 'Redeemed!' }
@@ -144,7 +144,7 @@ describe('/redeem', () => {
 
     // KNOWN BUG (plan Phase 5 / PRD #5): engine statuses are missing from the emoji map.
     test('engine statuses like "failed" currently render as ❓ (known bug)', async () => {
-        const h = harness();
+        const h = await harness();
         h.ctx.redeemer = createFakeRedeemer(() => ({ status: 'failed', message: '' }));
         const i = await h.send({
             kind: 'stringSelect',
@@ -156,8 +156,8 @@ describe('/redeem', () => {
     });
 
     test("ignores accounts that aren't mine", async () => {
-        const h = harness();
-        const theirs = h.ctx.accounts.addAccount('other-user', '999', '9', 'Theirs');
+        const h = await harness();
+        const theirs = await h.ctx.accounts.addAccount('other-user', '999', '9', 'Theirs');
         const i = await h.send({
             kind: 'stringSelect',
             customId: 'kingshot_redeem_select:GIFT2026',
