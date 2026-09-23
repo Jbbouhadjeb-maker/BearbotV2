@@ -1,4 +1,3 @@
-const { DEFAULT_TZ } = require('../config/constants');
 const { migrateGuildConfig } = require('./migrateLegacy');
 
 // Guild-wide settings are shared; each guild owns a list of custom events.
@@ -7,7 +6,6 @@ function defaultGuildConfig() {
         startDate: null, // anchor used by interval-type events
         channelId: null,
         mentionRole: null,
-        timezone: DEFAULT_TZ,
         events: []
     };
 }

@@ -1,4 +1,4 @@
-const { afterEach, describe, test } = require('node:test');
+const { afterEach, describe, mock, test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { silentLogger } = require('../../src/lib/logger');
@@ -72,6 +72,61 @@ describe('giftCodeScanner', () => {
 
         scanner.stop();
         assert.equal(scanner.isRunning(), false);
+    });
+
+    // The repeat was never covered while this ran on node-schedule; with a plain
+    // interval it can be tested directly, by moving the clock instead of waiting.
+    test('scans again on every interval', async () => {
+        mock.timers.enable({ apis: ['setInterval'] });
+        try {
+            const manager = fakeManager();
+            scanner = createGiftCodeScanner({
+                client: fakeClient(),
+                manager,
+                sources: [{ name: 'a' }],
+                settings: SETTINGS,
+                logger: silentLogger
+            });
+
+            await scanner.start();
+            assert.equal(manager.calls.length, 1, 'the initial scan');
+
+            mock.timers.tick(15 * 60 * 1000);
+            assert.equal(manager.calls.length, 2, 'one scan per interval');
+
+            mock.timers.tick(30 * 60 * 1000);
+            assert.equal(manager.calls.length, 4, 'and it keeps going');
+
+            scanner.stop();
+            mock.timers.tick(60 * 60 * 1000);
+            assert.equal(manager.calls.length, 4, 'stop really stops it');
+        } finally {
+            mock.timers.reset();
+        }
+    });
+
+    test('a scan failure on a later interval is logged, not thrown', async () => {
+        mock.timers.enable({ apis: ['setInterval'] });
+        try {
+            const logger = recordingLogger();
+            const manager = fakeManager([[], new Error('source exploded')]);
+            scanner = createGiftCodeScanner({
+                client: fakeClient(),
+                manager,
+                sources: [],
+                settings: SETTINGS,
+                logger
+            });
+
+            await scanner.start();
+            mock.timers.tick(15 * 60 * 1000);
+            await new Promise(resolve => setImmediate(resolve)); // let the rejection settle
+
+            assert.ok(logger.lines.some(l => l.level === 'error' && /source exploded/.test(l.msg)));
+            assert.equal(scanner.isRunning(), true, 'a failed scan does not stop the scanner');
+        } finally {
+            mock.timers.reset();
+        }
     });
 
     test('starting twice warns and keeps a single job', async () => {

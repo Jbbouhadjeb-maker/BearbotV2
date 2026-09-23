@@ -58,11 +58,13 @@ describe('nextFireAfter — daily', () => {
         );
     });
 
-    test('uses the guild timezone (Asia/Jakarta, UTC+7)', () => {
-        const cfg = { timezone: 'Asia/Jakarta' };
+    // Kingshot's server time is UTC, so a stored time IS the time it fires.
+    // A leftover `timezone` on an old config must not change that.
+    test('times are UTC, and a legacy timezone field is ignored', () => {
+        const legacy = { timezone: 'Asia/Jakarta' };
         assert.equal(
-            iso(nextFireAfter(ev({ time: '20:00' }), cfg, at('2026-09-15T08:00Z'))),
-            '2026-09-15T13:00:00.000Z'
+            iso(nextFireAfter(ev({ time: '20:00' }), legacy, at('2026-09-15T08:00Z'))),
+            '2026-09-15T20:00:00.000Z'
         );
     });
 
@@ -221,6 +223,179 @@ describe('firesInRange', () => {
         assert.deepEqual(
             firesInRange(ev({ enabled: false }), UTC, at('2026-09-15T00:00Z'), at('2026-09-20T00:00Z')),
             []
+        );
+    });
+});
+
+// ─── Phase 3: the shapes the in-game calendar needs ────────────────────────
+
+// 2026-09-07 is a Monday, and the server declares it week 1. Mondays then fall
+// in weeks 1, 2, 3, 4, 1 … on the 7th, 14th, 21st, 28th and 5 October.
+const CYCLE = { startDate: '2026-09-01', cycleAnchorDate: '2026-09-07' };
+const MONDAY = 1;
+
+describe('cycle events', () => {
+    const swordland = props => ev({ type: 'cycle', days: [MONDAY], cycleWeeks: [1, 3], time: '12:00', ...props });
+
+    test('fires in its rotation weeks and skips the others', () => {
+        const fires = firesInRange(swordland(), CYCLE, at('2026-09-07T00:00Z'), at('2026-10-06T00:00Z')).map(iso);
+
+        assert.deepEqual(fires, [
+            '2026-09-07T12:00:00.000Z', // week 1
+            '2026-09-21T12:00:00.000Z', // week 3
+            '2026-10-05T12:00:00.000Z' // week 1 again
+        ]);
+    });
+
+    test('a week-2/4 event interleaves with a week-1/3 one', () => {
+        const vikings = swordland({ cycleWeeks: [2, 4] });
+        const fires = firesInRange(vikings, CYCLE, at('2026-09-07T00:00Z'), at('2026-10-06T00:00Z')).map(iso);
+
+        assert.deepEqual(fires, ['2026-09-14T12:00:00.000Z', '2026-09-28T12:00:00.000Z']);
+    });
+
+    test('the rotation keeps counting across a year boundary', () => {
+        // 4 Jan 2027 is a Monday in week 2, so a week-2 event fires then.
+        const fires = firesInRange(
+            swordland({ cycleWeeks: [2] }),
+            CYCLE,
+            at('2027-01-01T00:00Z'),
+            at('2027-01-08T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(fires, ['2027-01-04T12:00:00.000Z']);
+    });
+
+    test('without a cycle anchor the server cannot place it, so it never fires', () => {
+        assert.equal(nextFireAfter(swordland(), { startDate: '2026-09-01' }, at('2026-09-07T00:00Z')), null);
+    });
+
+    test('needs both weekdays and weeks', () => {
+        assert.equal(nextFireAfter(swordland({ days: [] }), CYCLE, at('2026-09-07T00:00Z')), null);
+        assert.equal(nextFireAfter(swordland({ cycleWeeks: [] }), CYCLE, at('2026-09-07T00:00Z')), null);
+    });
+
+    test('a lead still applies', () => {
+        assert.equal(
+            iso(nextFireAfter(swordland({ lead: 30 }), CYCLE, at('2026-09-07T00:00Z'))),
+            '2026-09-07T11:30:00.000Z'
+        );
+    });
+});
+
+describe('repeat_days', () => {
+    test('a weekly event repeats on the following days', () => {
+        const fires = firesInRange(
+            ev({ type: 'weekly', days: [MONDAY], repeatDays: 3, time: '12:00' }),
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-14T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(fires, [
+            '2026-09-07T12:00:00.000Z', // Monday
+            '2026-09-08T12:00:00.000Z', // Tuesday
+            '2026-09-09T12:00:00.000Z' // Wednesday — and nothing on Thursday
+        ]);
+    });
+
+    test('one row covers a five-day leader phase', () => {
+        const fires = firesInRange(
+            ev({ type: 'weekly', days: [3], repeatDays: 5, time: '09:00' }), // Wednesday
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-14T00:00Z')
+        ).map(iso);
+
+        assert.equal(fires.length, 5);
+        assert.equal(fires[0], '2026-09-09T09:00:00.000Z');
+        assert.equal(fires[4], '2026-09-13T09:00:00.000Z');
+    });
+
+    test('repeats apply to cycle events too', () => {
+        const fires = firesInRange(
+            ev({ type: 'cycle', days: [MONDAY], cycleWeeks: [1], repeatDays: 2, time: '12:00' }),
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-20T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(fires, ['2026-09-07T12:00:00.000Z', '2026-09-08T12:00:00.000Z']);
+    });
+
+    test('an interval event repeats after each occurrence', () => {
+        const fires = firesInRange(
+            ev({ type: 'interval', intervalHours: 48, repeatDays: 2, time: '12:00' }),
+            { startDate: '2026-09-01' },
+            at('2026-09-01T00:00Z'),
+            at('2026-09-06T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(fires, [
+            '2026-09-01T12:00:00.000Z', // occurrence
+            '2026-09-02T12:00:00.000Z', // its repeat day
+            '2026-09-03T12:00:00.000Z', // next occurrence
+            '2026-09-04T12:00:00.000Z',
+            '2026-09-05T12:00:00.000Z'
+        ]);
+    });
+
+    test('repeat_days of 1 or absent behaves as before', () => {
+        const once = firesInRange(
+            ev({ type: 'weekly', days: [MONDAY], time: '12:00' }),
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-14T00:00Z')
+        );
+        const explicit = firesInRange(
+            ev({ type: 'weekly', days: [MONDAY], repeatDays: 1, time: '12:00' }),
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-14T00:00Z')
+        );
+        assert.deepEqual(once.map(iso), explicit.map(iso));
+        assert.equal(once.length, 1);
+    });
+});
+
+describe('per-event interval anchor', () => {
+    const bear = props => ev({ type: 'interval', intervalHours: 48, time: '12:00', ...props });
+
+    test('an event anchor overrides the guild start date', () => {
+        // The guild starts 1 Sep (odd days); this event starts 2 Sep (even days).
+        assert.equal(
+            iso(
+                nextFireAfter(bear({ anchorDate: '2026-09-02' }), { startDate: '2026-09-01' }, at('2026-09-01T13:00Z'))
+            ),
+            '2026-09-02T12:00:00.000Z'
+        );
+    });
+
+    test('without one it falls back to the guild start date, as every existing event does', () => {
+        assert.equal(
+            iso(nextFireAfter(bear(), { startDate: '2026-09-01' }, at('2026-09-01T13:00Z'))),
+            '2026-09-03T12:00:00.000Z'
+        );
+    });
+
+    test('two events in one guild can run on different days', () => {
+        const config = { startDate: '2026-09-01' };
+        const odd = firesInRange(bear(), config, at('2026-09-01T00:00Z'), at('2026-09-06T00:00Z')).map(iso);
+        const even = firesInRange(
+            bear({ anchorDate: '2026-09-02' }),
+            config,
+            at('2026-09-01T00:00Z'),
+            at('2026-09-06T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(odd, ['2026-09-01T12:00:00.000Z', '2026-09-03T12:00:00.000Z', '2026-09-05T12:00:00.000Z']);
+        assert.deepEqual(even, ['2026-09-02T12:00:00.000Z', '2026-09-04T12:00:00.000Z']);
+    });
+
+    test('an event anchor works when the guild has none at all', () => {
+        assert.equal(
+            iso(nextFireAfter(bear({ anchorDate: '2026-09-02' }), {}, at('2026-09-01T00:00Z'))),
+            '2026-09-02T12:00:00.000Z'
         );
     });
 });

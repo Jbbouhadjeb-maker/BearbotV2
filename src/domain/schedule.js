@@ -1,43 +1,116 @@
-const { DEFAULT_TZ, TIME_REGEX, DATE_REGEX } = require('../config/constants');
-const { zonedTimeToUtc, dateParts, startDateParts, subtractLead } = require('../lib/time');
+const { TIME_REGEX, DATE_REGEX } = require('../config/constants');
+const { startDateParts, subtractLead } = require('../lib/time');
+
+const DAY_MS = 86400000;
+const CYCLE_WEEKS = 4;
+
+// How far ahead to look for the next qualifying day. A cycle event can sit a
+// whole rotation away, so it needs a wider window than daily/weekly.
+const SCAN_DAYS = { cycle: CYCLE_WEEKS * 7 + 7, default: 8 };
+
+// THE scheduling rules. Everything is UTC: Kingshot's server time is UTC, so an
+// event's stored time is already the time it fires. The reminder scheduler and
+// /today both read fire instants from here, so there is one definition only.
+
+// Which week of the game's 4-week rotation a UTC day falls in, counted from the
+// day the server declared week 1. Returns 1-4, and handles days before the
+// anchor so a freshly-set anchor does not break events dated earlier.
+function rotationWeek(dayMs, anchor) {
+    const anchorMs = Date.UTC(anchor.year, anchor.month - 1, anchor.day);
+    const weeks = Math.floor(Math.floor((dayMs - anchorMs) / DAY_MS) / 7);
+    return (((weeks % CYCLE_WEEKS) + CYCLE_WEEKS) % CYCLE_WEEKS) + 1;
+}
+
+// The anchor an interval event counts from: its own if set, otherwise the
+// guild's. Existing events have none, so they keep using the guild's.
+function intervalAnchor(ev, config) {
+    return ev.anchorDate || config.startDate || null;
+}
+
+// Does a reminder start on this UTC day, ignoring `repeat_days`?
+function isBaseDay(ev, config, dayMs) {
+    if (ev.type === 'daily') return true;
+
+    const days = (ev.days || []).map(Number);
+    if (!days.length) return false;
+    if (!days.includes(new Date(dayMs).getUTCDay())) return false;
+
+    if (ev.type === 'weekly') return true;
+
+    // cycle: the weekday has to fall in one of the event's rotation weeks.
+    const weeks = (ev.cycleWeeks || []).map(Number);
+    if (!weeks.length || !config.cycleAnchorDate) return false;
+    return weeks.includes(rotationWeek(dayMs, startDateParts(config.cycleAnchorDate)));
+}
+
+// `repeat_days: 3` means the same reminder on the base day and the two after it,
+// which is how one row covers a multi-day phase.
+function firesOnDay(ev, config, dayMs) {
+    const repeat = Math.max(1, Number(ev.repeatDays) || 1);
+    for (let back = 0; back < repeat; back++) {
+        if (isBaseDay(ev, config, dayMs - back * DAY_MS)) return true;
+    }
+    return false;
+}
 
 // Next reminder instant strictly after `after`, or null if the event would not fire.
-// IMPORTANT: keep these rules in sync with scheduleJobs() — this expresses the same
-// schedule as explicit instants (instead of node-schedule rules) so /today can list fires.
 function nextFireAfter(ev, config, after) {
     if (ev.enabled === false) return null;
     if (!TIME_REGEX.test(ev.time)) return null;
 
-    const tz = config.timezone || DEFAULT_TZ;
     const [hour, minute] = ev.time.split(':').map(Number);
     const lead = Number(ev.lead) || 0;
 
     if (ev.type === 'once') {
         if (!ev.date || !DATE_REGEX.test(ev.date)) return null;
         const [y, mo, d] = ev.date.split('-').map(Number);
-        const fire = new Date(zonedTimeToUtc(y, mo - 1, d, hour, minute, tz).getTime() - lead * 60000);
+        const fire = new Date(Date.UTC(y, mo - 1, d, hour, minute) - lead * 60000);
         return fire > after ? fire : null;
     }
 
     if (ev.type === 'interval') {
-        if (!config.startDate) return null;
-        const sp = startDateParts(config.startDate);
+        const anchor = intervalAnchor(ev, config);
+        if (!anchor) return null;
+        const sp = startDateParts(anchor);
         const step = (Number(ev.intervalHours) || 48) * 60 * 60 * 1000;
-        let next = new Date(zonedTimeToUtc(sp.year, sp.month - 1, sp.day, hour, minute, tz).getTime() - lead * 60000);
-        while (next <= after) next = new Date(next.getTime() + step);
-        return next;
+        const first = Date.UTC(sp.year, sp.month - 1, sp.day, hour, minute) - lead * 60000;
+
+        // Occurrences of the interval itself, then the repeat days hanging off
+        // each one; the soonest of the two wins.
+        let base = new Date(first);
+        while (base <= after) base = new Date(base.getTime() + step);
+
+        const repeat = Math.max(1, Number(ev.repeatDays) || 1);
+        if (repeat > 1) {
+            let occurrence = new Date(first);
+            while (occurrence.getTime() + (repeat - 1) * DAY_MS <= after.getTime()) {
+                occurrence = new Date(occurrence.getTime() + step);
+            }
+            for (let k = 1; k < repeat; k++) {
+                const extra = new Date(occurrence.getTime() + k * DAY_MS);
+                if (extra > after && extra < base) return extra;
+            }
+        }
+        return base;
     }
 
-    // daily / weekly: fire at the reminder time-of-day on qualifying UTC days.
+    // daily / weekly / cycle: fire at the reminder time-of-day on qualifying days.
     const rm = subtractLead(hour, minute, lead);
-    const sp = dateParts(after, tz);
-    for (let i = 0; i < 8; i++) {
-        const instant = zonedTimeToUtc(sp.year, sp.month - 1, sp.day + i, rm.hour, rm.minute, tz);
+    const scan = SCAN_DAYS[ev.type] ?? SCAN_DAYS.default;
+    for (let i = 0; i < scan; i++) {
+        const instant = new Date(
+            Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate() + i, rm.hour, rm.minute)
+        );
         if (instant <= after) continue;
-        if (ev.type === 'weekly') {
-            if (!ev.days || !ev.days.length) return null;
-            if (!ev.days.map(Number).includes(instant.getUTCDay())) continue;
-        }
+
+        // Qualification is by the reminder's own UTC day, matching how weekly
+        // has always behaved. (A lead large enough to cross midnight therefore
+        // keeps the reminder on the chosen weekday rather than rolling back a
+        // day — a known wrinkle, deliberately left alone here so this change
+        // stays about cycles and anchors.)
+        const day = Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), instant.getUTCDate());
+        if (!firesOnDay(ev, config, day)) continue;
+
         return instant;
     }
     return null;
@@ -56,4 +129,4 @@ function firesInRange(ev, config, from, to) {
     return res;
 }
 
-module.exports = { nextFireAfter, firesInRange };
+module.exports = { nextFireAfter, firesInRange, rotationWeek };

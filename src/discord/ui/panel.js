@@ -1,6 +1,6 @@
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('discord.js');
 
-const { DEFAULT_TZ, MAX_EVENTS } = require('../../config/constants');
+const { MAX_EVENTS } = require('../../config/constants');
 const { formatEventLine } = require('../../domain/messages');
 
 function buildPanel(config) {
@@ -12,11 +12,15 @@ function buildPanel(config) {
     const embed = new EmbedBuilder()
         .setTitle('⚙️ Bot Configuration Panel')
         .setColor(0x5865f2)
-        .setDescription(`**Events (${events.length}/${MAX_EVENTS})**\n${list}`)
+        .setDescription(`**Events (${events.length}/${MAX_EVENTS})** · _all times UTC_\n${list}`)
         .addFields(
             { name: '📢 Channel', value: config.channelId ? `<#${config.channelId}>` : 'Not set', inline: true },
             { name: '🏷️ Role', value: config.mentionRole ? `<@&${config.mentionRole}>` : '@everyone', inline: true },
-            { name: '🌐 Timezone', value: config.timezone || DEFAULT_TZ, inline: true },
+            {
+                name: '🔄 Rotation week 1 began',
+                value: config.cycleAnchorDate ? `${config.cycleAnchorDate} (UTC)` : 'Not set',
+                inline: true
+            },
             {
                 name: '📅 Start Date (interval anchor)',
                 value: config.startDate ? `${String(config.startDate).slice(0, 10)} (UTC)` : 'Not set'
@@ -58,6 +62,11 @@ function buildPanel(config) {
                     .setCustomId('set_start')
                     .setLabel('Start Date')
                     .setEmoji('📅')
+                    .setStyle(ButtonStyle.Secondary),
+                new ButtonBuilder()
+                    .setCustomId('set_cycle')
+                    .setLabel('Week 1 = This Week')
+                    .setEmoji('🔄')
                     .setStyle(ButtonStyle.Secondary)
             )
         ]

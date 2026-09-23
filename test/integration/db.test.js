@@ -38,7 +38,7 @@ describe('openDb', () => {
                 .prepare('SELECT version FROM schema_migrations')
                 .all()
                 .map(r => r.version),
-            ['001_init', '002_guild_name', '003_reminder_fires']
+            ['001_init', '002_guild_name', '003_reminder_fires', '004_utc_only', '005_cycle_and_anchors']
         );
 
         const guildColumns = db
@@ -69,7 +69,7 @@ describe('openDb', () => {
         assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM guilds').get().n, 1, 'existing rows survive');
         assert.equal(upgraded.prepare('SELECT channel_id FROM guilds WHERE guild_id = ?').get('g1').channel_id, 'c1');
         assert.equal(upgraded.prepare('SELECT name FROM guilds WHERE guild_id = ?').get('g1').name, null);
-        assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 3);
+        assert.equal(upgraded.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n, 5);
         closeDb(upgraded);
     });
 

@@ -1,3 +1,5 @@
+const { MessageFlags } = require('discord.js');
+
 const { buildChannelPicker, buildRolePicker, buildStartDatePicker } = require('../../ui/eventEditor');
 const { persistGuildConfig } = require('./persist');
 
@@ -34,6 +36,29 @@ function createSettingsRoutes({ clock = () => new Date() } = {}) {
                 config.startDate = startDate;
                 await persistGuildConfig(ctx, interaction.guildId, config);
                 return interaction.update({ content: `✅ Start set: ${startDate} (UTC)`, components: [] });
+            }
+        },
+        {
+            // "This week is week 1" — the rotation is counted from here, and a
+            // date picker would be a worse way to say something that simple.
+            name: 'settings-cycle-anchor',
+            kind: 'button',
+            match: 'set_cycle',
+            permission: 'ManageGuild',
+            async handle(interaction, ctx) {
+                const config = await ctx.guildConfigs.load(interaction.guildId);
+                const now = clock();
+                // Back up to Monday: rotation weeks are counted in whole weeks,
+                // so the anchor is the start of the current one.
+                const monday = new Date(
+                    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7))
+                );
+                config.cycleAnchorDate = monday.toISOString().slice(0, 10);
+                await persistGuildConfig(ctx, interaction.guildId, config);
+                return interaction.reply({
+                    content: `✅ This week is now week 1 of the rotation (from ${config.cycleAnchorDate} UTC).`,
+                    flags: MessageFlags.Ephemeral
+                });
             }
         },
         {

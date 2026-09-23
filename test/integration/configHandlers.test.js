@@ -60,7 +60,8 @@ describe('/config panel', () => {
             'evt_remove',
             'set_channel',
             'set_role',
-            'set_start'
+            'set_start',
+            'set_cycle'
         ]);
         assert.deepEqual(h.ctx.panels.calls, [{ method: 'set', guildId: GID, message: await i.fetchReply() }]);
     });
@@ -151,8 +152,8 @@ describe('edit / remove chooser', () => {
             assert.deepEqual(
                 select.options.map(o => [o.value, o.label, o.description]),
                 [
-                    ['ev-1', 'Bear Trap', '🐻 Bear Trap — daily 12:00, 10m before'],
-                    ['ev-2', 'Arena', '⚔️ Arena — daily 12:00, 10m before']
+                    ['ev-1', 'Bear Trap', '🐻 Bear Trap — daily 12:00 UTC, 10m before'],
+                    ['ev-2', 'Arena', '⚔️ Arena — daily 12:00 UTC, 10m before']
                 ]
             );
         });
@@ -237,10 +238,97 @@ describe('event editor buttons', () => {
         assert.equal(modal.components[0].components[0].value, '2026-10-01');
     });
 
+    test('Weeks opens a pre-filled rotation modal for a cycle event', async () => {
+        const h = createHarness({
+            guilds: guild([event({ type: 'cycle', days: [1], cycleWeeks: [1, 3], repeatDays: 2 })])
+        });
+        const i = await h.send(admin({ kind: 'button', customId: 'evt:ev-1:weeks' }));
+        const modal = toJSON(onlyCall(i).payload);
+
+        assert.equal(modal.custom_id, 'evt:ev-1:weeks');
+        assert.deepEqual(
+            modal.components.map(r => r.components[0].value),
+            ['1,3', '2']
+        );
+    });
+
+    test('Start Day opens the per-event anchor modal', async () => {
+        const h = createHarness({ guilds: guild([event({ type: 'interval', anchorDate: '2026-10-01' })]) });
+        const i = await h.send(admin({ kind: 'button', customId: 'evt:ev-1:anchor' }));
+        const modal = toJSON(onlyCall(i).payload);
+
+        assert.equal(modal.custom_id, 'evt:ev-1:anchor');
+        assert.equal(modal.components[0].components[0].value, '2026-10-01');
+    });
+
     test('buttons for a deleted event say it no longer exists', async () => {
         const h = createHarness({ guilds: guild() });
         const i = await h.send(admin({ kind: 'button', customId: 'evt:gone:toggle' }));
         assert.deepEqual(onlyCall(i).payload, { content: '⚠️ That event no longer exists.', components: [] });
+    });
+});
+
+describe('cycle weeks and per-event anchor', () => {
+    const cycleGuild = () => guild([event({ type: 'cycle', days: [1] })]);
+
+    test('weeks and a repeat are stored', async () => {
+        const h = createHarness({ guilds: cycleGuild() });
+        await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:weeks', fields: { weeks: ' 3, 1 ', repeat: '3' } }));
+
+        const ev = saved(h).events[0];
+        assert.deepEqual(ev.cycleWeeks, [1, 3], 'sorted and de-duplicated');
+        assert.equal(ev.repeatDays, 3);
+    });
+
+    test('a repeat of 1 is stored as none, so the row stays simple', async () => {
+        const h = createHarness({ guilds: cycleGuild() });
+        await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:weeks', fields: { weeks: '2', repeat: '1' } }));
+        assert.equal(saved(h).events[0].repeatDays, null);
+    });
+
+    for (const weeks of ['', '0', '5', 'two', '1,9']) {
+        test(`weeks "${weeks}" is rejected`, async () => {
+            const h = createHarness({ guilds: cycleGuild() });
+            const i = await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:weeks', fields: { weeks, repeat: '' } }));
+            assert.match(onlyCall(i).payload.content, /Weeks must be numbers from 1 to 4/);
+            assert.equal(saved(h).events[0].cycleWeeks, undefined, 'nothing is stored');
+        });
+    }
+
+    test('a repeat beyond a week is rejected', async () => {
+        const h = createHarness({ guilds: cycleGuild() });
+        const i = await h.send(
+            admin({ kind: 'modal', customId: 'evt:ev-1:weeks', fields: { weeks: '1', repeat: '9' } })
+        );
+        assert.match(onlyCall(i).payload.content, /Repeat must be a whole number of days from 1 to 7/);
+    });
+
+    test('an anchor date is stored, and blank clears it', async () => {
+        const h = createHarness({ guilds: guild([event({ type: 'interval' })]) });
+
+        await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:anchor', fields: { anchor: '2026-10-01' } }));
+        assert.equal(saved(h).events[0].anchorDate, '2026-10-01');
+
+        await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:anchor', fields: { anchor: '  ' } }));
+        assert.equal(saved(h).events[0].anchorDate, null, 'blank falls back to the server default');
+    });
+
+    test('an invalid anchor date is rejected', async () => {
+        const h = createHarness({ guilds: guild([event({ type: 'interval' })]) });
+        const i = await h.send(admin({ kind: 'modal', customId: 'evt:ev-1:anchor', fields: { anchor: '01-10-2026' } }));
+        assert.match(onlyCall(i).payload.content, /Invalid date/);
+    });
+});
+
+describe('rotation anchor', () => {
+    test('Week 1 = This Week stores the Monday of the current week', async () => {
+        // The harness clock sits on Tuesday 15 September 2026, so the current
+        // rotation week starts on Monday the 14th.
+        const h = createHarness({ guilds: guild() });
+        const i = await h.send(admin({ kind: 'button', customId: 'set_cycle' }));
+
+        assert.equal(saved(h).cycleAnchorDate, '2026-09-14');
+        assert.match(onlyCall(i).payload.content, /week 1 of the rotation/);
     });
 });
 

@@ -68,7 +68,7 @@ function buildEventEditor(ev) {
         )
     );
 
-    if (ev.type === 'weekly') {
+    if (ev.type === 'weekly' || ev.type === 'cycle') {
         rows.push(
             new ActionRowBuilder().addComponents(
                 new StringSelectMenuBuilder()
@@ -109,12 +109,30 @@ function buildEventEditor(ev) {
             .setEmoji('✏️')
             .setStyle(ButtonStyle.Secondary)
     );
+    // One extra button, never two: weekly/interval editors already use all five
+    // action rows, and a button row holds five. `once` spends its slot on the date.
     if (ev.type === 'once') {
         btns.addComponents(
             new ButtonBuilder()
                 .setCustomId(buildCustomId('evt', ev.id, 'setdate'))
                 .setLabel('Set Date')
                 .setEmoji('📅')
+                .setStyle(ButtonStyle.Secondary)
+        );
+    } else if (ev.type === 'interval') {
+        btns.addComponents(
+            new ButtonBuilder()
+                .setCustomId(buildCustomId('evt', ev.id, 'anchor'))
+                .setLabel('Start Day')
+                .setEmoji('📅')
+                .setStyle(ButtonStyle.Secondary)
+        );
+    } else if (ev.type === 'cycle') {
+        btns.addComponents(
+            new ButtonBuilder()
+                .setCustomId(buildCustomId('evt', ev.id, 'weeks'))
+                .setLabel('Weeks')
+                .setEmoji('🔄')
                 .setStyle(ButtonStyle.Secondary)
         );
     }
@@ -186,7 +204,7 @@ function buildNameTimeModal(customId, ev) {
         new ActionRowBuilder().addComponents(
             new TextInputBuilder()
                 .setCustomId('time')
-                .setLabel('Event time (24h HH:MM)')
+                .setLabel('Event time (24h HH:MM, UTC)')
                 .setStyle(TextInputStyle.Short)
                 .setRequired(true)
                 .setPlaceholder('16:50')
@@ -255,11 +273,59 @@ function buildRolePicker() {
     };
 }
 
+// Which weeks of the 4-week rotation a cycle event runs in. A modal rather than
+// a select because the editor has no sixth action row to spare.
+function buildCycleWeeksModal(ev) {
+    return new ModalBuilder()
+        .setCustomId(buildCustomId('evt', ev.id, 'weeks'))
+        .setTitle('Rotation weeks')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('weeks')
+                    .setLabel('Weeks of the rotation (1-4)')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(true)
+                    .setPlaceholder('1,3')
+                    .setValue((ev.cycleWeeks || []).join(','))
+            ),
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('repeat')
+                    .setLabel('Repeat for how many days? (1 = one day)')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(false)
+                    .setPlaceholder('1')
+                    .setValue(String(ev.repeatDays || ''))
+            )
+        );
+}
+
+// A per-event anchor, so two interval events in one server can run on different days.
+function buildAnchorModal(ev) {
+    return new ModalBuilder()
+        .setCustomId(buildCustomId('evt', ev.id, 'anchor'))
+        .setTitle('Start day for this event')
+        .addComponents(
+            new ActionRowBuilder().addComponents(
+                new TextInputBuilder()
+                    .setCustomId('anchor')
+                    .setLabel('Date (YYYY-MM-DD, blank = server default)')
+                    .setStyle(TextInputStyle.Short)
+                    .setRequired(false)
+                    .setPlaceholder('2026-10-01')
+                    .setValue(ev.anchorDate || '')
+            )
+        );
+}
+
 module.exports = {
     buildEventEditor,
     buildEventChooser,
     buildNameTimeModal,
     buildOneTimeDateModal,
+    buildCycleWeeksModal,
+    buildAnchorModal,
     buildStartDatePicker,
     buildChannelPicker,
     buildRolePicker
