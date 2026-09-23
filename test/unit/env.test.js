@@ -98,8 +98,12 @@ describe('loadEnv', () => {
     });
 
     test('scan interval and account limit bounds', () => {
-        assert.throws(() => loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '60' }), EnvError);
-        assert.equal(loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '59' }).kingshot.scanIntervalMinutes, 59);
+        // The scanner is a plain interval now, so anything up to a day is valid.
+        // The old ceiling of 59 came from node-schedule's minute-range rule.
+        assert.equal(loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '60' }).kingshot.scanIntervalMinutes, 60);
+        assert.equal(loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '1440' }).kingshot.scanIntervalMinutes, 1440);
+        assert.throws(() => loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '1441' }), EnvError);
+        assert.throws(() => loadEnv({ DC_TOKEN: 'x', KINGSHOT_SCAN_INTERVAL: '0' }), EnvError);
         // 25 is Discord's select-menu cap, which /redeem uses to list accounts.
         assert.throws(() => loadEnv({ DC_TOKEN: 'x', KINGSHOT_MAX_ACCOUNTS: '26' }), EnvError);
     });
