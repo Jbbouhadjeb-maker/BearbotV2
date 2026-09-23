@@ -63,6 +63,9 @@ function loadEnv(source = process.env) {
         discordToken,
         devGuildId,
         databasePath: readString(source, 'DATABASE_PATH') ?? './data/bearbot.db',
+        // Optional: a Discord webhook the bot reports problems to. Unset = no alerts.
+        opsWebhookUrl: readString(source, 'OPS_WEBHOOK_URL') ?? null,
+        schedulerTickSeconds: readInt(source, 'SCHEDULER_TICK_SECONDS', 30, { min: 5, max: 300 }, errors),
         logLevel: readEnum(source, 'LOG_LEVEL', 'info', LOG_LEVELS, errors),
         logFormat: readEnum(source, 'LOG_FORMAT', 'text', LOG_FORMATS, errors),
         autoRedeemEnabled: readBool(source, 'AUTO_REDEEM_ENABLED', true, errors),

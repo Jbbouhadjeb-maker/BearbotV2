@@ -10,6 +10,8 @@ describe('loadEnv', () => {
             discordToken: 'abc',
             devGuildId: null,
             databasePath: './data/bearbot.db',
+            opsWebhookUrl: null,
+            schedulerTickSeconds: 30,
             logLevel: 'info',
             logFormat: 'text',
             autoRedeemEnabled: true,
