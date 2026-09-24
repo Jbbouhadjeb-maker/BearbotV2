@@ -1,8 +1,11 @@
-const schedule = require('node-schedule');
-
 const { buildNewCodeEmbed } = require('../discord/ui/giftcodes');
 
 // Periodically scans gift-code sources and optionally announces new codes.
+//
+// A plain interval rather than a cron rule: polling for codes has no reason to
+// land on particular clock minutes, and this was the last thing in the bot
+// needing a scheduling library. It now counts from startup instead of from the
+// top of the hour, which for a poller is a difference without a distinction.
 function createGiftCodeScanner({ client, manager, sources, settings, logger }) {
     let job = null;
 
@@ -40,15 +43,13 @@ function createGiftCodeScanner({ client, manager, sources, settings, logger }) {
             return;
         }
 
-        const rule = new schedule.RecurrenceRule();
-        rule.minute = new schedule.Range(0, 59, settings.scanIntervalMinutes);
-        job = schedule.scheduleJob(rule, async () => {
-            try {
-                await scanOnce();
-            } catch (err) {
-                logger.error(`❌ Gift code scan error: ${err.message}`);
-            }
-        });
+        job = setInterval(
+            () => {
+                scanOnce().catch(err => logger.error(`❌ Gift code scan error: ${err.message}`));
+            },
+            settings.scanIntervalMinutes * 60 * 1000
+        );
+        job.unref?.(); // a pending scan must never hold the process open
 
         // Run the scan immediately on startup (no notifications, matching previous behaviour)
         try {
@@ -66,7 +67,7 @@ function createGiftCodeScanner({ client, manager, sources, settings, logger }) {
 
     function stop() {
         if (job) {
-            job.cancel();
+            clearInterval(job);
             job = null;
             logger.info('⏹️  Gift code scanner stopped');
         }

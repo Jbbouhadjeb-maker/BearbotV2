@@ -4,8 +4,8 @@ A Discord reminder bot. Schedule **daily**, **interval**, **weekly**, or
 **one-time** reminders through an interactive `/config` panel, and the bot pings
 your members in a chosen channel before each event.
 
-- `/config` — open the configuration panel (set channel, role, timezone, start
-  date, and add/edit/remove events). Requires the **Manage Server** permission.
+- `/config` — open the configuration panel (set channel, role, start date, and
+  add/edit/remove events). Requires the **Manage Server** permission.
 - `/today` — list the reminders firing today and tomorrow (UTC). Open to everyone.
 
 ---
@@ -187,7 +187,7 @@ migrated automatically.
 
 | Table | Holds |
 |---|---|
-| `guilds` | Per-server settings: the server name, reminder channel, mention role, timezone, interval start date, and where the `/config` panel message lives |
+| `guilds` | Per-server settings: the server name, reminder channel, mention role, interval start date, and where the `/config` panel message lives |
 | `events` | Each server's reminder events, in panel order |
 | `accounts` | Registered Kingshot accounts. `player_id` is unique across all Discord users |
 | `gift_codes` | Discovered codes with their source and status |

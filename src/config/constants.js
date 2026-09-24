@@ -1,6 +1,3 @@
-// Default to UTC; overridable per guild in config.json (any IANA timezone).
-const DEFAULT_TZ = 'UTC';
-
 const TIME_REGEX = /^([01]?\d|2[0-3]):[0-5]\d$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -38,9 +35,10 @@ const TYPE_OPTIONS = [
     { value: 'daily', label: 'Daily', emoji: '📆', description: 'Every day at a set time' },
     { value: 'interval', label: 'Interval cycle', emoji: '🔁', description: 'Every N hours from start date' },
     { value: 'weekly', label: 'Weekly', emoji: '🗓️', description: 'On chosen weekday(s)' },
+    { value: 'cycle', label: 'Rotation week', emoji: '🔄', description: 'Chosen weekday(s), only in certain weeks' },
     { value: 'once', label: 'One-time', emoji: '1️⃣', description: 'Fires once, then auto-removes' }
 ];
-const TYPE_LABEL = { daily: 'Daily', interval: 'Interval', weekly: 'Weekly', once: 'One-time' };
+const TYPE_LABEL = { daily: 'Daily', interval: 'Interval', weekly: 'Weekly', cycle: 'Rotation week', once: 'One-time' };
 
 const LEAD_OPTIONS = [0, 5, 10, 15, 20, 30];
 const INTERVAL_OPTIONS = [6, 12, 24, 36, 48, 72];
@@ -57,7 +55,6 @@ const DAY_OPTIONS = [
 const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 module.exports = {
-    DEFAULT_TZ,
     TIME_REGEX,
     DATE_REGEX,
     MAX_EVENTS,

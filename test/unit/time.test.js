@@ -1,21 +1,7 @@
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
-const { tzOffsetMs, zonedTimeToUtc, dateParts, startDateParts, subtractLead } = require('../../src/lib/time');
-
-describe('subtractLead', () => {
-    test('same day', () => {
-        assert.deepEqual(subtractLead(12, 0, 10), { hour: 11, minute: 50 });
-    });
-
-    test('zero lead is identity', () => {
-        assert.deepEqual(subtractLead(17, 29, 0), { hour: 17, minute: 29 });
-    });
-
-    test('wraps across midnight', () => {
-        assert.deepEqual(subtractLead(0, 5, 10), { hour: 23, minute: 55 });
-    });
-});
+const { tzOffsetMs, zonedTimeToUtc, dateParts, startDateParts } = require('../../src/lib/time');
 
 describe('zonedTimeToUtc', () => {
     test('UTC is identity', () => {

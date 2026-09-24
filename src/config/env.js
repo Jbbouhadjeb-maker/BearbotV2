@@ -63,13 +63,18 @@ function loadEnv(source = process.env) {
         discordToken,
         devGuildId,
         databasePath: readString(source, 'DATABASE_PATH') ?? './data/bearbot.db',
+        // Optional: a Discord webhook the bot reports problems to. Unset = no alerts.
+        opsWebhookUrl: readString(source, 'OPS_WEBHOOK_URL') ?? null,
+        schedulerTickSeconds: readInt(source, 'SCHEDULER_TICK_SECONDS', 30, { min: 5, max: 300 }, errors),
         logLevel: readEnum(source, 'LOG_LEVEL', 'info', LOG_LEVELS, errors),
         logFormat: readEnum(source, 'LOG_FORMAT', 'text', LOG_FORMATS, errors),
         autoRedeemEnabled: readBool(source, 'AUTO_REDEEM_ENABLED', true, errors),
         kingshot: {
             enabled: readBool(source, 'KINGSHOT_ENABLED', true, errors),
-            // node-schedule minute step: Range(0, 59, step)
-            scanIntervalMinutes: readInt(source, 'KINGSHOT_SCAN_INTERVAL', 15, { min: 1, max: 59 }, errors),
+            // Minutes between gift-code scans. The old ceiling of 59 came from
+            // node-schedule's minute-range rule; a plain interval has no such limit,
+            // so the cap is now just "not longer than a day".
+            scanIntervalMinutes: readInt(source, 'KINGSHOT_SCAN_INTERVAL', 15, { min: 1, max: 1440 }, errors),
             maxAccountsPerUser: readInt(source, 'KINGSHOT_MAX_ACCOUNTS', 20, { min: 1, max: 25 }, errors),
             notificationChannelId: null // configurable per guild in Phase 5
         }

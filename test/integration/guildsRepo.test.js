@@ -13,7 +13,6 @@ describe('guilds repo', () => {
             startDate: null,
             channelId: null,
             mentionRole: null,
-            timezone: 'UTC',
             events: [],
             name: null
         });
@@ -26,7 +25,6 @@ describe('guilds repo', () => {
             startDate: '2026-06-28',
             channelId: 'c1',
             mentionRole: 'r1',
-            timezone: 'UTC',
             events: [
                 {
                     id: 'e1',
@@ -58,7 +56,13 @@ describe('guilds repo', () => {
         };
         await repo.save('g1', config);
 
-        assert.deepEqual(await repo.load('g1'), { ...config, name: null });
+        const loaded = await repo.load('g1');
+        assert.deepEqual(loaded, {
+            ...config,
+            name: null,
+            cycleAnchorDate: null,
+            events: config.events.map(ev => ({ ...ev, cycleWeeks: null, repeatDays: null, anchorDate: null }))
+        });
         assert.deepEqual(await repo.listGuildIds(), ['g1']);
     });
 
@@ -107,7 +111,6 @@ describe('guilds repo', () => {
         for (const [guildId, config] of Object.entries(fixture)) {
             const loaded = await repo.load(guildId);
             assert.equal(loaded.channelId, config.channelId);
-            assert.equal(loaded.timezone, config.timezone);
             assert.equal(loaded.startDate, config.startDate ?? null);
             assert.deepEqual(
                 loaded.events.map(e => [e.id, e.name, e.type, e.time, e.lead, e.days, e.enabled]),

@@ -34,31 +34,31 @@ describe('buildMessage', () => {
 
 describe('formatEventLine', () => {
     test('daily', () => {
-        assert.equal(formatEventLine(base), '🐻 **Bear Trap** — daily 21:40, 10m before');
+        assert.equal(formatEventLine(base), '🐻 **Bear Trap** — daily 21:40 UTC, 10m before');
     });
 
     test('interval defaults to 48h', () => {
         assert.equal(
             formatEventLine({ ...base, type: 'interval', lead: 0 }),
-            '🐻 **Bear Trap** — every 48h @ 21:40, on time'
+            '🐻 **Bear Trap** — every 48h @ 21:40 UTC, on time'
         );
     });
 
     test('weekly lists days, or "no days"', () => {
         assert.equal(
             formatEventLine({ ...base, type: 'weekly', days: [1, 3] }),
-            '🐻 **Bear Trap** — Mon/Wed 21:40, 10m before'
+            '🐻 **Bear Trap** — Mon/Wed 21:40 UTC, 10m before'
         );
         assert.equal(
             formatEventLine({ ...base, type: 'weekly', days: [] }),
-            '🐻 **Bear Trap** — no days 21:40, 10m before'
+            '🐻 **Bear Trap** — no days 21:40 UTC, 10m before'
         );
     });
 
     test('once, disabled, with custom message', () => {
         assert.equal(
             formatEventLine({ ...base, type: 'once', date: '2026-09-20', enabled: false, message: 'hi' }),
-            '🐻 **Bear Trap** — once 2026-09-20 21:40, 10m before _(disabled)_ 💬'
+            '🐻 **Bear Trap** — once 2026-09-20 21:40 UTC, 10m before _(disabled)_ 💬'
         );
     });
 });

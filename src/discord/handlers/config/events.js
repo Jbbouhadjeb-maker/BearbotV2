@@ -4,6 +4,8 @@ const { DATE_REGEX, MAX_EVENTS, TIME_REGEX } = require('../../../config/constant
 const { findEvent, newEvent } = require('../../../domain/events');
 const { buildCustomId, parseCustomId } = require('../../customId');
 const {
+    buildAnchorModal,
+    buildCycleWeeksModal,
     buildEventChooser,
     buildEventEditor,
     buildNameTimeModal,
@@ -68,6 +70,12 @@ const routes = [
             }
             if (action === 'setdate') {
                 return interaction.showModal(buildOneTimeDateModal(ev));
+            }
+            if (action === 'weeks') {
+                return interaction.showModal(buildCycleWeeksModal(ev));
+            }
+            if (action === 'anchor') {
+                return interaction.showModal(buildAnchorModal(ev));
             }
             if (action === 'toggle') {
                 ev.enabled = ev.enabled === false;
@@ -189,6 +197,51 @@ const routes = [
                     });
                 }
                 ev.date = date;
+                await persistGuildConfig(ctx, interaction.guildId, config);
+                return interaction.update(buildEventEditor(ev));
+            }
+
+            if (field === 'weeks') {
+                const raw = interaction.fields.getTextInputValue('weeks').trim();
+                const weeks = [
+                    ...new Set(
+                        raw
+                            .split(/[,\s]+/)
+                            .filter(Boolean)
+                            .map(Number)
+                    )
+                ].sort();
+                if (!weeks.length || weeks.some(w => !Number.isInteger(w) || w < 1 || w > 4)) {
+                    return interaction.reply({
+                        content: `❌ Weeks must be numbers from 1 to 4, e.g. \`1,3\`.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
+
+                const repeatRaw = interaction.fields.getTextInputValue('repeat').trim();
+                const repeat = repeatRaw ? Number(repeatRaw) : 1;
+                if (!Number.isInteger(repeat) || repeat < 1 || repeat > 7) {
+                    return interaction.reply({
+                        content: `❌ Repeat must be a whole number of days from 1 to 7.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
+
+                ev.cycleWeeks = weeks;
+                ev.repeatDays = repeat > 1 ? repeat : null;
+                await persistGuildConfig(ctx, interaction.guildId, config);
+                return interaction.update(buildEventEditor(ev));
+            }
+
+            if (field === 'anchor') {
+                const anchor = interaction.fields.getTextInputValue('anchor').trim();
+                if (anchor && (!DATE_REGEX.test(anchor) || isNaN(Date.parse(anchor)))) {
+                    return interaction.reply({
+                        content: `❌ Invalid date \`${anchor}\`. Use \`YYYY-MM-DD\`, or leave it blank for the server default.`,
+                        flags: MessageFlags.Ephemeral
+                    });
+                }
+                ev.anchorDate = anchor || null;
                 await persistGuildConfig(ctx, interaction.guildId, config);
                 return interaction.update(buildEventEditor(ev));
             }

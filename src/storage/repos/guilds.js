@@ -1,4 +1,3 @@
-const { DEFAULT_TZ } = require('../../config/constants');
 const { getGuildConfig } = require('../../domain/guildConfig');
 
 // Per-guild reminder config. Keeps the object shape the handlers and scheduler
@@ -9,18 +8,18 @@ function createGuildsRepo(db) {
     const selectGuildIds = db.prepare('SELECT guild_id FROM guilds ORDER BY guild_id');
     const deleteEvents = db.prepare('DELETE FROM events WHERE guild_id = ?');
     const upsertGuild = db.prepare(`
-        INSERT INTO guilds (guild_id, channel_id, mention_role_id, timezone, start_date, created_at, updated_at)
-        VALUES (@guildId, @channelId, @mentionRole, @timezone, @startDate, @now, @now)
+        INSERT INTO guilds (guild_id, channel_id, mention_role_id, start_date, cycle_anchor_date, created_at, updated_at)
+        VALUES (@guildId, @channelId, @mentionRole, @startDate, @cycleAnchorDate, @now, @now)
         ON CONFLICT (guild_id) DO UPDATE SET
             channel_id = excluded.channel_id,
             mention_role_id = excluded.mention_role_id,
-            timezone = excluded.timezone,
             start_date = excluded.start_date,
+            cycle_anchor_date = excluded.cycle_anchor_date,
             updated_at = excluded.updated_at
     `);
     const insertEvent = db.prepare(`
-        INSERT INTO events (id, guild_id, name, emoji, type, time, lead, interval_hours, days, date, message, enabled, position)
-        VALUES (@id, @guildId, @name, @emoji, @type, @time, @lead, @intervalHours, @days, @date, @message, @enabled, @position)
+        INSERT INTO events (id, guild_id, name, emoji, type, time, lead, interval_hours, days, date, message, enabled, position, cycle_weeks, repeat_days, anchor_date)
+        VALUES (@id, @guildId, @name, @emoji, @type, @time, @lead, @intervalHours, @days, @date, @message, @enabled, @position, @cycleWeeks, @repeatDays, @anchorDate)
     `);
     const updatePanel = db.prepare(`
         INSERT INTO guilds (guild_id, panel_channel_id, panel_message_id, created_at, updated_at)
@@ -51,7 +50,10 @@ function createGuildsRepo(db) {
             days: JSON.parse(row.days),
             date: row.date,
             message: row.message,
-            enabled: row.enabled === 1
+            enabled: row.enabled === 1,
+            cycleWeeks: row.cycle_weeks ? JSON.parse(row.cycle_weeks) : null,
+            repeatDays: row.repeat_days,
+            anchorDate: row.anchor_date
         };
     }
 
@@ -61,8 +63,8 @@ function createGuildsRepo(db) {
             guildId,
             channelId: config.channelId ?? null,
             mentionRole: config.mentionRole ?? null,
-            timezone: config.timezone ?? DEFAULT_TZ,
             startDate: config.startDate ?? null,
+            cycleAnchorDate: config.cycleAnchorDate ?? null,
             now
         });
         deleteEvents.run(guildId);
@@ -80,7 +82,10 @@ function createGuildsRepo(db) {
                 date: event.date ?? null,
                 message: event.message ?? null,
                 enabled: event.enabled === false ? 0 : 1,
-                position
+                position,
+                cycleWeeks: event.cycleWeeks?.length ? JSON.stringify(event.cycleWeeks) : null,
+                repeatDays: event.repeatDays ?? null,
+                anchorDate: event.anchorDate ?? null
             });
         });
     });
@@ -93,9 +98,9 @@ function createGuildsRepo(db) {
         return {
             name: row.name,
             startDate: row.start_date,
+            cycleAnchorDate: row.cycle_anchor_date,
             channelId: row.channel_id,
             mentionRole: row.mention_role_id,
-            timezone: row.timezone,
             events: selectEvents.all(guildId).map(rowToEvent)
         };
     }

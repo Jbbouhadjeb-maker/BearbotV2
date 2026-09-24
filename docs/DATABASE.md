@@ -142,23 +142,23 @@ One row per Discord server. Written by [repos/guilds.js](../src/storage/repos/gu
 | `name_updated_at` | When that name was last confirmed |
 | `channel_id` | Where reminders are posted. **No channel means nothing is scheduled** |
 | `mention_role_id` | Role to ping, or `NULL` for `@everyone` |
-| `timezone` | IANA timezone; event times are local to it. Defaults to `UTC` |
 | `start_date` | Anchor date (`YYYY-MM-DD`) for `interval` events |
+| `cycle_anchor_date` | The Monday week 1 of the game's four-week rotation began. Always a Monday — `cycle` events are placed by counting whole weeks from it. `NULL` means cycle events cannot be placed and never fire |
 | `panel_channel_id`, `panel_message_id` | The live `/config` panel message, so it keeps updating after a restart |
 | `created_at`, `updated_at` | ISO-8601 UTC timestamps |
 
 ```bash
 sqlite3 -box -header data/bearbot.db \
-  "SELECT guild_id, name, channel_id, timezone, start_date FROM guilds;"
+  "SELECT guild_id, name, channel_id, start_date FROM guilds;"
 ```
 
 ```
-┌─────────────────────┬───────────────┬─────────────────────┬──────────┬────────────┐
-│      guild_id       │     name      │     channel_id      │ timezone │ start_date │
-├─────────────────────┼───────────────┼─────────────────────┼──────────┼────────────┤
-│ 1463429339910635522 │ Bear Alliance │ 1549343667452510369 │ UTC      │ 2026-06-28 │
-│ 993047268783558690  │               │ 1093923430455312385 │ UTC      │ 2026-06-29 │
-└─────────────────────┴───────────────┴─────────────────────┴──────────┴────────────┘
+┌─────────────────────┬───────────────┬─────────────────────┬────────────┐
+│      guild_id       │     name      │     channel_id      │ start_date │
+├─────────────────────┼───────────────┼─────────────────────┼────────────┤
+│ 1463429339910635522 │ Bear Alliance │ 1549343667452510369 │ 2026-06-28 │
+│ 993047268783558690  │               │ 1093923430455312385 │ 2026-06-29 │
+└─────────────────────┴───────────────┴─────────────────────┴────────────┘
 ```
 
 The name is filled in whenever the bot sees the server — at startup, on joining, and when a server is renamed. It's `NULL` for a row that was imported from the old JSON files and not yet seen (the second row above), since those files never recorded names. Everything else works regardless; the name is only there to make rows readable.
@@ -174,12 +174,15 @@ The reminder events of each server, in the order the `/config` panel shows them.
 | `id` | UUID, also used in the panel's button IDs |
 | `guild_id` | Owning server. Deleting the guild row deletes its events |
 | `name`, `emoji` | As shown in the panel and in reminders |
-| `type` | `daily`, `weekly`, `interval`, `cycle` or `once` — no other value is accepted. `cycle` is reserved for events that run only in certain weeks of the game's 4-week rotation; nothing writes it yet |
-| `time` | `HH:MM` in the guild's timezone |
+| `type` | `daily`, `weekly`, `interval`, `cycle` or `once` — no other value is accepted. A `cycle` event runs only in certain weeks of the game's 4-week rotation, and needs the guild's `cycle_anchor_date` set before it can be placed at all |
+| `time` | `HH:MM` **in UTC** — the time the event fires, no conversion involved |
 | `lead` | Minutes to remind *before* `time` |
 | `interval_hours` | Spacing for `interval` events (e.g. 48) |
-| `days` | JSON array of weekdays for `weekly`, e.g. `[1,4]`. `0` is Sunday |
+| `days` | JSON array of weekdays for `weekly` and `cycle`, e.g. `[1,4]`. `0` is Sunday |
 | `date` | The single date of a `once` event |
+| `cycle_weeks` | JSON array of rotation weeks a `cycle` event runs in, e.g. `[1,3]` for Swordland. `NULL` for every other type |
+| `repeat_days` | Cover this many consecutive days from each occurrence, **counting the first** — `5` is a Mon–Fri phase, not Mon plus five more. `NULL` or `1` is a single day |
+| `anchor_date` | Per-event start date for an `interval` event. `NULL` falls back to the guild's `start_date`, which is why existing events were unaffected by the column being added |
 | `message` | Custom reminder text, or `NULL` for the default |
 | `enabled` | `1` or `0`. Disabled events are kept but never scheduled |
 | `position` | Panel order, starting at 0 |
@@ -199,6 +202,8 @@ sqlite3 -box -header data/bearbot.db \
 │ 993047268783558690  │ 0        │ Bear trap 1    │ interval │ 21:40 │ 0    │ []   │ 1       │
 └─────────────────────┴──────────┴────────────────┴──────────┴───────┴──────┴──────┴─────────┘
 ```
+
+> **Why `repeat_days` isn't just more weekdays.** For a weekly event the two are the same, and picking the days is clearer. It earns its place on `cycle` events, because the run is counted from the **base** day and carries on into the next rotation week if it reaches one. A Saturday base in week 1 with `repeat_days: 3` fires Saturday and Sunday of week 1 *and Monday of week 2*. Listing `[6,0,1]` in `days` instead would drop that Monday, since the Monday would be tested against week 2 and excluded. The rule lives in [`firesOnDay`](../src/domain/schedule.js).
 
 ### `accounts`
 
@@ -468,7 +473,7 @@ SQLite has no boolean, date or array type, so a few columns need interpreting.
 | `enabled` is `1` / `0` | True / false. `WHERE enabled = 1`, not `WHERE enabled = true` |
 | `days` is `[]` or `[1,4]` | A JSON string, not a list. `0` is Sunday … `6` is Saturday. Query it with `json_array_length(days)` or `days LIKE '%1%'` |
 | Timestamps like `2026-09-17T07:15:09.816Z` | ISO-8601 in **UTC**, stored as text. They sort and compare correctly as strings |
-| `time` is `12:00` | The event's local time in that guild's `timezone`, not UTC |
+| `time` is `12:00` | UTC, like everything else here. Kingshot's server time is UTC, so a stored time is the time it fires |
 | An empty cell | `NULL`. Run `.nullvalue NULL` to make it visible |
 | Codes are uppercase | They're normalised on the way in, so search with `WHERE code = 'ABC123'`, uppercase |
 
@@ -478,8 +483,6 @@ A blank-looking `mention_role_id` is `NULL`, which the bot reads as "ping `@ever
 sqlite3 -box -header data/bearbot.db ".nullvalue NULL" \
   "SELECT guild_id, mention_role_id FROM guilds LIMIT 1;"
 ```
-
-> **Coming in Phase 3:** event times move to UTC everywhere and the per-guild `timezone` goes away, converted once by a `002_*.sql` migration. Until then, `time` is local to `guilds.timezone`.
 
 ---
 

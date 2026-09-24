@@ -12,7 +12,12 @@ const utcTime = new Intl.DateTimeFormat('en-GB', {
     hour12: false
 });
 
-// Builds an embed listing reminders firing today (remaining) and tomorrow (UTC).
+// Builds an embed listing EVENTS happening today (remaining) and tomorrow (UTC).
+//
+// Listing ping times here would answer the wrong question: someone running
+// /today wants to know when the Bear Trap is, not when the bot will mention it.
+// Event instants come from the same rules module with the lead set aside, and
+// the ping is shown alongside only when there is one.
 function buildTodayList(config, now = new Date()) {
     const startOfTomorrow = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
     const startOfDayAfter = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2));
@@ -20,14 +25,21 @@ function buildTodayList(config, now = new Date()) {
     // The scheduler schedules nothing without a channel, so list nothing then either.
     const events = config.channelId ? config.events || [] : [];
 
+    // `lead: 0` asks the rules for the event instants themselves. Grouping by
+    // those is also what puts a 00:05 event under the right day, rather than
+    // under the previous one because its ping happens at 23:55.
     const collect = (from, to) =>
-        events.flatMap(ev => firesInRange(ev, config, from, to).map(at => ({ ev, at }))).sort((a, b) => a.at - b.at);
+        events
+            .flatMap(ev => firesInRange({ ...ev, lead: 0 }, config, from, to).map(at => ({ ev, at })))
+            .sort((a, b) => a.at - b.at);
 
     const fmt = list =>
         list
             .map(({ ev, at }) => {
                 const unix = Math.floor(at.getTime() / 1000);
-                return `${ev.emoji} **${ev.name}** — ${utcTime.format(at)} UTC (<t:${unix}:R>)`;
+                const lead = Number(ev.lead) || 0;
+                const ping = lead > 0 ? ` · ping ${utcTime.format(new Date(at.getTime() - lead * 60000))}` : '';
+                return `${ev.emoji} **${ev.name}** — ${utcTime.format(at)} UTC (<t:${unix}:R>)${ping}`;
             })
             .join('\n');
 
@@ -35,7 +47,7 @@ function buildTodayList(config, now = new Date()) {
     const tomorrow = collect(startOfTomorrow, startOfDayAfter);
 
     const embed = new EmbedBuilder()
-        .setTitle('📋 Upcoming reminders')
+        .setTitle('📋 Upcoming events')
         .setColor(0x5865f2)
         .addFields(
             { name: '📅 Today (remaining)', value: today.length ? fmt(today) : '🎉 Nothing left today.' },

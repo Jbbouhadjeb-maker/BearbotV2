@@ -85,8 +85,11 @@ events:
     #   days                 Several weekdays, e.g. [tuesday, thursday] — one
     #                        phase firing on each of them
     #   repeat_days          Fire the SAME reminder on N consecutive days from
-    #                        day_offset. Two identical vote days are one phase
-    #                        with `repeat_days: 2`, not two phases
+    #                        day_offset, COUNTING THE FIRST — two identical vote
+    #                        days are one phase with `repeat_days: 2`, not two
+    #                        phases, and not three days. On a cycle event the run
+    #                        carries past the rotation boundary; see the events
+    #                        table in docs/DATABASE.md for why that matters
     #   duration_days        How long the phase LASTS. Informational only —
     #                        it describes the event, it does not create reminders.
     #                        `repeat_days` is what produces them

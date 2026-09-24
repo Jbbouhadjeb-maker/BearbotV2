@@ -5,6 +5,7 @@ const { createPanelRegistry } = require('./discord/panels');
 const { createRouter } = require('./discord/router');
 const { createRoutes } = require('./discord/routes');
 const { buildPanel } = require('./discord/ui/panel');
+const { createOps, silentOps } = require('./lib/ops');
 const { createGiftCodeScanner } = require('./scheduler/giftCodeScanner');
 const { createReminderScheduler } = require('./scheduler/reminderScheduler');
 const { closeDb } = require('./storage/db');
@@ -12,6 +13,7 @@ const { createAccountsRepo } = require('./storage/repos/accounts');
 const { createGiftCodesRepo } = require('./storage/repos/giftCodes');
 const { createGuildsRepo } = require('./storage/repos/guilds');
 const { createMetaRepo } = require('./storage/repos/meta');
+const { createReminderFiresRepo } = require('./storage/repos/reminderFires');
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -26,6 +28,8 @@ function createApp({
     accounts = db ? createAccountsRepo(db) : null,
     meta = db ? createMetaRepo(db) : null,
     giftCodeRepo = db ? createGiftCodesRepo(db) : null,
+    fires = db ? createReminderFiresRepo(db) : null,
+    ops = env.opsWebhookUrl ? createOps({ webhookUrl: env.opsWebhookUrl, logger }) : silentOps,
     giftCodes,
     redeemer,
     sources,
@@ -52,6 +56,10 @@ function createApp({
         client,
         store: guildConfigs,
         logger,
+        fires,
+        ops,
+        clock,
+        tickSeconds: env.schedulerTickSeconds,
         onGuildChanged: (guildId, config) => panels.refresh(guildId, config)
     });
     const scanner = createGiftCodeScanner({ client, manager: giftCodes, sources, settings: env.kingshot, logger });
@@ -89,6 +97,10 @@ function createApp({
         logger.info(`🗂️  Loaded config for ${guildIds.length} guild(s)`);
         // The cached name backfills servers the bot joined before names were stored.
         for (const guildId of guildIds) await resumeGuild(guildId, client.guilds?.cache?.get(guildId)?.name);
+
+        // Started after the guilds are loaded, so the first tick sees them all.
+        await scheduler.start();
+        ops.info(`Started as ${client.user.tag} — ${guildIds.length} guild(s) loaded.`);
 
         if (env.autoRedeemEnabled) {
             try {
@@ -154,7 +166,10 @@ function createApp({
             force.unref?.();
 
             scanner.stop();
+            scheduler.stop();
             scheduler.clearAll();
+            ops.info(`Shutting down (${signal}).`);
+            await ops.flush();
             try {
                 await redeemer.shutdown();
                 logger.info('✅ Kingshot auto-redeemer shutdown complete');

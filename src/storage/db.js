@@ -4,15 +4,22 @@ const path = require('path');
 
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
+// Migrations are `NNN_name.sql`, or `NNN_name.js` for changes SQL cannot express
+// — converting timezones, say, which needs real date arithmetic. A .js migration
+// exports `up(db)` and runs inside the same transaction as everything else.
 function readMigrations() {
     return fs
         .readdirSync(MIGRATIONS_DIR)
-        .filter(file => file.endsWith('.sql'))
+        .filter(file => file.endsWith('.sql') || file.endsWith('.js'))
         .sort()
-        .map(file => ({
-            version: file.replace(/\.sql$/, ''),
-            sql: fs.readFileSync(path.join(MIGRATIONS_DIR, file), 'utf8')
-        }));
+        .map(file => {
+            const full = path.join(MIGRATIONS_DIR, file);
+            if (file.endsWith('.js')) {
+                return { version: file.replace(/\.js$/, ''), run: db => require(full).up(db) };
+            }
+            const sql = fs.readFileSync(full, 'utf8');
+            return { version: file.replace(/\.sql$/, ''), run: db => db.exec(sql) };
+        });
 }
 
 // Applies every migration the database hasn't seen yet, each in its own transaction.
@@ -27,10 +34,10 @@ function migrate(db, { logger } = {}) {
     );
     const record = db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)');
 
-    for (const { version, sql } of readMigrations()) {
+    for (const { version, run } of readMigrations()) {
         if (applied.has(version)) continue;
         db.transaction(() => {
-            db.exec(sql);
+            run(db);
             record.run(version, new Date().toISOString());
         })();
         logger?.info(`🗃️  Applied migration ${version}`);
