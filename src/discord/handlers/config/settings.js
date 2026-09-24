@@ -1,9 +1,19 @@
-const { MessageFlags } = require('discord.js');
-
-const { buildChannelPicker, buildRolePicker, buildStartDatePicker } = require('../../ui/eventEditor');
+const {
+    buildChannelPicker,
+    buildCycleWeekPicker,
+    buildRolePicker,
+    buildStartDatePicker
+} = require('../../ui/eventEditor');
 const { persistGuildConfig } = require('./persist');
 
 const START_OFFSETS = { start_today: 0, start_tomorrow: 1, start_day_after: 2 };
+const CYCLE_WEEKS = { cycle_week_1: 1, cycle_week_2: 2, cycle_week_3: 3, cycle_week_4: 4 };
+
+// The Monday starting the UTC week `now` falls in. Rotation weeks are counted
+// in whole weeks, so every anchor is a Monday.
+function mondayOf(now) {
+    return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7)));
+}
 
 // Plain UTC calendar date ("YYYY-MM-DD") `offsetDays` after `now`.
 function utcDateAfter(now, offsetDays) {
@@ -39,25 +49,29 @@ function createSettingsRoutes({ clock = () => new Date() } = {}) {
             }
         },
         {
-            // "This week is week 1" — the rotation is counted from here, and a
-            // date picker would be a worse way to say something that simple.
-            name: 'settings-cycle-anchor',
+            name: 'settings-cycle-picker',
             kind: 'button',
             match: 'set_cycle',
             permission: 'ManageGuild',
+            handle: interaction => interaction.reply(buildCycleWeekPicker())
+        },
+        {
+            name: 'settings-cycle-set',
+            kind: 'button',
+            match: id => Object.hasOwn(CYCLE_WEEKS, id),
+            permission: 'ManageGuild',
             async handle(interaction, ctx) {
                 const config = await ctx.guildConfigs.load(interaction.guildId);
-                const now = clock();
-                // Back up to Monday: rotation weeks are counted in whole weeks,
-                // so the anchor is the start of the current one.
-                const monday = new Date(
-                    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - ((now.getUTCDay() + 6) % 7))
-                );
-                config.cycleAnchorDate = monday.toISOString().slice(0, 10);
+                // "This is week N" means week 1 began N-1 weeks before this one.
+                // Storing the anchor rather than the current week is what keeps
+                // the rotation advancing on its own afterwards.
+                const week = CYCLE_WEEKS[interaction.customId];
+                const anchor = new Date(mondayOf(clock()).getTime() - (week - 1) * 7 * 86400000);
+                config.cycleAnchorDate = anchor.toISOString().slice(0, 10);
                 await persistGuildConfig(ctx, interaction.guildId, config);
-                return interaction.reply({
-                    content: `✅ This week is now week 1 of the rotation (from ${config.cycleAnchorDate} UTC).`,
-                    flags: MessageFlags.Ephemeral
+                return interaction.update({
+                    content: `✅ This week is week ${week} of the rotation (week 1 began ${config.cycleAnchorDate} UTC).`,
+                    components: []
                 });
             }
         },

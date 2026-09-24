@@ -48,16 +48,9 @@ function startDateParts(startDate) {
     return dateParts(startDate, 'UTC');
 }
 
-// Wall-clock (hour,minute) shifted back by `lead` minutes, wrapped into a single day.
-function subtractLead(hour, minute, lead) {
-    let total = (((hour * 60 + minute - lead) % 1440) + 1440) % 1440;
-    return { hour: Math.floor(total / 60), minute: total % 60 };
-}
-
 module.exports = {
     tzOffsetMs,
     zonedTimeToUtc,
     dateParts,
-    startDateParts,
-    subtractLead
+    startDateParts
 };

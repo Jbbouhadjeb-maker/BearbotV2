@@ -89,6 +89,24 @@ describe('ops alerter', () => {
         assert.match(warnings[0], /ops webhook failed/);
     });
 
+    // A deleted webhook answers 404 without throwing, so the failure is
+    // invisible unless the status is read. This is how you find out.
+    test('a rejected alert is logged locally, not silently dropped', async () => {
+        const warnings = [];
+        const ops = createOps({
+            webhookUrl: 'https://hook',
+            fetchImpl: async () => ({ ok: false, status: 404 }),
+            flushMs: 1,
+            logger: { warn: msg => warnings.push(msg) }
+        });
+
+        ops.error('first');
+        await settle();
+
+        assert.equal(warnings.length, 1, 'logged once');
+        assert.match(warnings[0], /rejected the alert: HTTP 404/);
+    });
+
     test('flush posts immediately instead of waiting for the window', async () => {
         const fetchImpl = fakeFetch();
         const ops = createOps({ webhookUrl: 'https://hook', fetchImpl, flushMs: 60_000 });

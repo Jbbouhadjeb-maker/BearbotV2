@@ -143,6 +143,7 @@ One row per Discord server. Written by [repos/guilds.js](../src/storage/repos/gu
 | `channel_id` | Where reminders are posted. **No channel means nothing is scheduled** |
 | `mention_role_id` | Role to ping, or `NULL` for `@everyone` |
 | `start_date` | Anchor date (`YYYY-MM-DD`) for `interval` events |
+| `cycle_anchor_date` | The Monday week 1 of the game's four-week rotation began. Always a Monday — `cycle` events are placed by counting whole weeks from it. `NULL` means cycle events cannot be placed and never fire |
 | `panel_channel_id`, `panel_message_id` | The live `/config` panel message, so it keeps updating after a restart |
 | `created_at`, `updated_at` | ISO-8601 UTC timestamps |
 
@@ -173,12 +174,15 @@ The reminder events of each server, in the order the `/config` panel shows them.
 | `id` | UUID, also used in the panel's button IDs |
 | `guild_id` | Owning server. Deleting the guild row deletes its events |
 | `name`, `emoji` | As shown in the panel and in reminders |
-| `type` | `daily`, `weekly`, `interval`, `cycle` or `once` — no other value is accepted. `cycle` is reserved for events that run only in certain weeks of the game's 4-week rotation; nothing writes it yet |
+| `type` | `daily`, `weekly`, `interval`, `cycle` or `once` — no other value is accepted. A `cycle` event runs only in certain weeks of the game's 4-week rotation, and needs the guild's `cycle_anchor_date` set before it can be placed at all |
 | `time` | `HH:MM` **in UTC** — the time the event fires, no conversion involved |
 | `lead` | Minutes to remind *before* `time` |
 | `interval_hours` | Spacing for `interval` events (e.g. 48) |
-| `days` | JSON array of weekdays for `weekly`, e.g. `[1,4]`. `0` is Sunday |
+| `days` | JSON array of weekdays for `weekly` and `cycle`, e.g. `[1,4]`. `0` is Sunday |
 | `date` | The single date of a `once` event |
+| `cycle_weeks` | JSON array of rotation weeks a `cycle` event runs in, e.g. `[1,3]` for Swordland. `NULL` for every other type |
+| `repeat_days` | Cover this many consecutive days from each occurrence, **counting the first** — `5` is a Mon–Fri phase, not Mon plus five more. `NULL` or `1` is a single day |
+| `anchor_date` | Per-event start date for an `interval` event. `NULL` falls back to the guild's `start_date`, which is why existing events were unaffected by the column being added |
 | `message` | Custom reminder text, or `NULL` for the default |
 | `enabled` | `1` or `0`. Disabled events are kept but never scheduled |
 | `position` | Panel order, starting at 0 |
@@ -198,6 +202,8 @@ sqlite3 -box -header data/bearbot.db \
 │ 993047268783558690  │ 0        │ Bear trap 1    │ interval │ 21:40 │ 0    │ []   │ 1       │
 └─────────────────────┴──────────┴────────────────┴──────────┴───────┴──────┴──────┴─────────┘
 ```
+
+> **Why `repeat_days` isn't just more weekdays.** For a weekly event the two are the same, and picking the days is clearer. It earns its place on `cycle` events, because the run is counted from the **base** day and carries on into the next rotation week if it reaches one. A Saturday base in week 1 with `repeat_days: 3` fires Saturday and Sunday of week 1 *and Monday of week 2*. Listing `[6,0,1]` in `days` instead would drop that Monday, since the Monday would be tested against week 2 and excluded. The rule lives in [`firesOnDay`](../src/domain/schedule.js).
 
 ### `accounts`
 

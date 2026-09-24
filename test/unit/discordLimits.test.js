@@ -6,7 +6,7 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
 const { TYPE_OPTIONS } = require('../../src/config/constants');
-const { buildEventEditor, buildStartDatePicker } = require('../../src/discord/ui/eventEditor');
+const { buildCycleWeekPicker, buildEventEditor, buildStartDatePicker } = require('../../src/discord/ui/eventEditor');
 const { buildHelp } = require('../../src/discord/ui/help');
 const { buildPanel } = require('../../src/discord/ui/panel');
 const { commandDefinitions } = require('../../src/discord/commands/definitions');
@@ -70,6 +70,14 @@ describe('Discord component limits', () => {
 
     test('the start-date picker fits', () => {
         const rows = rowsOf(buildStartDatePicker());
+        assert.ok(rows.length <= MAX_ROWS);
+        for (const row of rows) assert.ok(componentsIn(row).length <= MAX_BUTTONS_PER_ROW);
+    });
+
+    // Four weeks in one row leaves a single button spare, so a fifth rotation
+    // week would not fit — which is fine, the rotation is four weeks long.
+    test('the rotation-week picker fits', () => {
+        const rows = rowsOf(buildCycleWeekPicker());
         assert.ok(rows.length <= MAX_ROWS);
         for (const row of rows) assert.ok(componentsIn(row).length <= MAX_BUTTONS_PER_ROW);
     });

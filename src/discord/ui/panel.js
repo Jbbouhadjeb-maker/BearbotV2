@@ -2,8 +2,18 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } = require('
 
 const { MAX_EVENTS } = require('../../config/constants');
 const { formatEventLine } = require('../../domain/messages');
+const { rotationWeek } = require('../../domain/schedule');
+const { startDateParts } = require('../../lib/time');
 
-function buildPanel(config) {
+// Leads with the week the rotation is in now, not just the stored anchor: the
+// anchor alone is arithmetic the reader has to do to notice it is wrong.
+function rotationField(anchorDate, now = new Date()) {
+    if (!anchorDate) return 'Not set';
+    const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return `Week ${rotationWeek(today, startDateParts(anchorDate))} this week\n_week 1: ${anchorDate}_`;
+}
+
+function buildPanel(config, now = new Date()) {
     const events = config.events || [];
     const list = events.length
         ? events.map(formatEventLine).join('\n')
@@ -16,11 +26,7 @@ function buildPanel(config) {
         .addFields(
             { name: '📢 Channel', value: config.channelId ? `<#${config.channelId}>` : 'Not set', inline: true },
             { name: '🏷️ Role', value: config.mentionRole ? `<@&${config.mentionRole}>` : '@everyone', inline: true },
-            {
-                name: '🔄 Rotation week 1 began',
-                value: config.cycleAnchorDate ? `${config.cycleAnchorDate} (UTC)` : 'Not set',
-                inline: true
-            },
+            { name: '🔄 Rotation', value: rotationField(config.cycleAnchorDate, now), inline: true },
             {
                 name: '📅 Start Date (interval anchor)',
                 value: config.startDate ? `${String(config.startDate).slice(0, 10)} (UTC)` : 'Not set'
@@ -65,7 +71,7 @@ function buildPanel(config) {
                     .setStyle(ButtonStyle.Secondary),
                 new ButtonBuilder()
                     .setCustomId('set_cycle')
-                    .setLabel('Week 1 = This Week')
+                    .setLabel('Rotation Week')
                     .setEmoji('🔄')
                     .setStyle(ButtonStyle.Secondary)
             )

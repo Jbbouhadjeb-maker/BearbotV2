@@ -52,12 +52,20 @@ function createOps({
         const content = render();
         posting = true;
         try {
-            await fetchImpl(webhookUrl, {
+            const res = await fetchImpl(webhookUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ username: name, content }),
                 signal: AbortSignal.timeout(10_000)
             });
+
+            // fetch only rejects on a network-level failure, so a deleted or
+            // mistyped webhook comes back as a perfectly ordinary 404 and the
+            // alerting would be silently dead. Say so locally — same one-line
+            // treatment as a throw, for the same no-loop reason.
+            if (res && res.ok === false) {
+                logger.warn?.(`⚠️  ops webhook rejected the alert: HTTP ${res.status}`);
+            }
         } catch (err) {
             // Never alert about a failed alert: that is how a broken webhook
             // turns into an infinite loop. A local log line is the end of it.

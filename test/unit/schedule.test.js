@@ -106,19 +106,39 @@ describe('nextFireAfter — weekly', () => {
         assert.equal(nextFireAfter(ev({ type: 'weekly', days: [] }), UTC, at('2026-09-15T08:00Z')), null);
     });
 
-    // KNOWN BUG (PRD §8 / plan Phase 3): the reminder for a Wednesday 00:05 event with a
-    // 10 min lead should fire Tuesday 23:55. Today's rules match the weekday against the
-    // *reminder* instant, so it fires Wednesday 23:55 — i.e. before Thursday 00:05, a day late.
-    test('lead crossing midnight currently stays on the selected weekday (known bug)', () => {
+    // The weekday belongs to the EVENT, not to the ping. A Wednesday 00:05 event
+    // with a 10-minute lead is announced on Tuesday evening. This was wrong until
+    // the rules were reformulated to walk event days: the reminder used to land on
+    // Wednesday 23:55, a day late for an event that had already happened.
+    test('a lead crossing midnight fires on the previous evening', () => {
         const got = nextFireAfter(
             ev({ type: 'weekly', days: [3], time: '00:05', lead: 10 }),
             UTC,
             at('2026-09-15T08:00Z')
         );
-        assert.equal(iso(got), '2026-09-16T23:55:00.000Z');
+        assert.equal(iso(got), '2026-09-15T23:55:00.000Z', 'Tuesday night, for the Wednesday event');
     });
 
-    test.todo('lead crossing midnight fires on the previous day (Phase 3 fix: expect 2026-09-15T23:55Z)');
+    test('a lead that does not cross midnight is unaffected', () => {
+        assert.equal(
+            iso(
+                nextFireAfter(ev({ type: 'weekly', days: [3], time: '20:00', lead: 15 }), UTC, at('2026-09-15T08:00Z'))
+            ),
+            '2026-09-16T19:45:00.000Z'
+        );
+    });
+
+    test('a cycle event reads its rotation week from the event day, not the ping', () => {
+        // 2026-09-21 is a Monday in rotation week 3; a 00:05 event with a 10-minute
+        // lead is announced on Sunday the 20th, which sits in week 2.
+        const cfg = { startDate: '2026-09-01', cycleAnchorDate: '2026-09-07' };
+        const got = nextFireAfter(
+            ev({ type: 'cycle', days: [1], cycleWeeks: [3], time: '00:05', lead: 10 }),
+            cfg,
+            at('2026-09-15T08:00Z')
+        );
+        assert.equal(iso(got), '2026-09-20T23:55:00.000Z');
+    });
 });
 
 describe('nextFireAfter — interval', () => {
@@ -321,6 +341,26 @@ describe('repeat_days', () => {
         ).map(iso);
 
         assert.deepEqual(fires, ['2026-09-07T12:00:00.000Z', '2026-09-08T12:00:00.000Z']);
+    });
+
+    // The reason repeat_days exists rather than just listing more weekdays: the
+    // run belongs to the week its BASE day fell in, so it carries on past the
+    // rotation boundary. Listing [6, 0, 1] would drop the Monday, because that
+    // Monday is itself in week 2.
+    test('a repeat carries on into the next rotation week', () => {
+        const SATURDAY = 6;
+        const fires = firesInRange(
+            ev({ type: 'cycle', days: [SATURDAY], cycleWeeks: [1], repeatDays: 3, time: '12:00' }),
+            CYCLE,
+            at('2026-09-07T00:00Z'),
+            at('2026-09-20T00:00Z')
+        ).map(iso);
+
+        assert.deepEqual(fires, [
+            '2026-09-12T12:00:00.000Z', // Sat, week 1 — the base day
+            '2026-09-13T12:00:00.000Z', // Sun, week 1
+            '2026-09-14T12:00:00.000Z' // Mon, already week 2
+        ]);
     });
 
     test('an interval event repeats after each occurrence', () => {

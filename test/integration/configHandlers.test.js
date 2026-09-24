@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { MessageFlags } = require('discord.js');
 
 const { MAX_EVENTS } = require('../../src/config/constants');
+const { rotationWeek } = require('../../src/domain/schedule');
+const { startDateParts } = require('../../src/lib/time');
 const { createHarness } = require('../helpers/routeHarness');
 const { onlyCall, toJSON } = require('../helpers/fakeInteraction');
 
@@ -320,15 +322,50 @@ describe('cycle weeks and per-event anchor', () => {
     });
 });
 
+// The harness clock sits on Tuesday 15 September 2026, so the current rotation
+// week starts on Monday the 14th.
 describe('rotation anchor', () => {
-    test('Week 1 = This Week stores the Monday of the current week', async () => {
-        // The harness clock sits on Tuesday 15 September 2026, so the current
-        // rotation week starts on Monday the 14th.
+    test('the button offers all four weeks', async () => {
         const h = createHarness({ guilds: guild() });
         const i = await h.send(admin({ kind: 'button', customId: 'set_cycle' }));
 
+        const { payload } = onlyCall(i);
+        assert.deepEqual(customIds(payload), ['cycle_week_1', 'cycle_week_2', 'cycle_week_3', 'cycle_week_4']);
+        assert.ok(!saved(h).cycleAnchorDate, 'opening the picker is not yet choosing');
+    });
+
+    test('week 1 stores the Monday of the current week', async () => {
+        const h = createHarness({ guilds: guild() });
+        const i = await h.send(admin({ kind: 'button', customId: 'cycle_week_1' }));
+
         assert.equal(saved(h).cycleAnchorDate, '2026-09-14');
         assert.match(onlyCall(i).payload.content, /week 1 of the rotation/);
+    });
+
+    // The case that was unreachable before: joining mid-rotation.
+    test('week 3 back-dates the anchor by two weeks', async () => {
+        const h = createHarness({ guilds: guild() });
+        const i = await h.send(admin({ kind: 'button', customId: 'cycle_week_3' }));
+
+        assert.equal(saved(h).cycleAnchorDate, '2026-08-31');
+        assert.match(onlyCall(i).payload.content, /week 3 of the rotation \(week 1 began 2026-08-31 UTC\)/);
+    });
+
+    test('every week round-trips to the week it claims', async () => {
+        for (const [week, expected] of [
+            [1, '2026-09-14'],
+            [2, '2026-09-07'],
+            [3, '2026-08-31'],
+            [4, '2026-08-24']
+        ]) {
+            const h = createHarness({ guilds: guild() });
+            await h.send(admin({ kind: 'button', customId: `cycle_week_${week}` }));
+
+            const anchor = saved(h).cycleAnchorDate;
+            assert.equal(anchor, expected, `week ${week}`);
+            // The anchor is only right if reading it back yields the same week.
+            assert.equal(rotationWeek(Date.UTC(2026, 8, 15), startDateParts(anchor)), week, `week ${week} round-trip`);
+        }
     });
 });
 
@@ -486,6 +523,36 @@ describe('guild settings', () => {
 });
 
 describe('/today', () => {
+    // /today answers "when is the Bear Trap", so it lists event times. The ping
+    // is shown beside them only when a lead is set.
+    test('lists the event time, with the ping when there is a lead', async () => {
+        const h = createHarness({
+            guilds: guild([
+                event({ id: 'a', name: 'Bear', time: '20:00', lead: 10 }),
+                event({ id: 'b', name: 'Arena', time: '21:00', lead: 0 })
+            ])
+        });
+        const i = await h.send({ kind: 'command', name: 'today', guildId: GID });
+        const [today] = toJSON(onlyCall(i).payload.embeds[0]).fields;
+
+        assert.match(today.value, /\*\*Bear\*\* — 20:00 UTC .* · ping 19:50/);
+        assert.match(today.value, /\*\*Arena\*\* — 21:00 UTC/);
+        assert.equal(/Arena.*ping/.test(today.value), false, 'no ping shown for a zero lead');
+    });
+
+    // The ping happens the evening before, but the event is tomorrow's — and it
+    // is the event that decides which heading it appears under.
+    test('an event just after midnight is listed under its own day', async () => {
+        const h = createHarness({
+            guilds: guild([event({ id: 'a', name: 'Midnight', time: '00:05', lead: 10 })])
+        });
+        const i = await h.send({ kind: 'command', name: 'today', guildId: GID });
+        const [today, tomorrow] = toJSON(onlyCall(i).payload.embeds[0]).fields;
+
+        assert.match(tomorrow.value, /\*\*Midnight\*\* — 00:05 UTC .* · ping 23:55/);
+        assert.equal(/Midnight/.test(today.value), false, "not today, despite tonight's ping");
+    });
+
     test('lists remaining reminders today and tomorrow in UTC', async () => {
         const h = createHarness({
             guilds: guild([

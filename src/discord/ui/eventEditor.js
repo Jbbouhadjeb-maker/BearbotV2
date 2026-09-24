@@ -255,6 +255,26 @@ function buildStartDatePicker() {
     };
 }
 
+// Asks where the game's rotation is *now*, rather than when week 1 was: an
+// admin installing the bot mid-rotation knows the former and would have to
+// count backwards for the latter. The bot does that subtraction instead.
+function buildCycleWeekPicker() {
+    return {
+        content: 'Which week of the rotation is the game in **right now**?',
+        components: [
+            new ActionRowBuilder().addComponents(
+                [1, 2, 3, 4].map(week =>
+                    new ButtonBuilder()
+                        .setCustomId(`cycle_week_${week}`)
+                        .setLabel(`Week ${week}`)
+                        .setStyle(week === 1 ? ButtonStyle.Success : ButtonStyle.Secondary)
+                )
+            )
+        ],
+        flags: MessageFlags.Ephemeral
+    };
+}
+
 function buildChannelPicker() {
     return {
         content: 'Select channel:',
@@ -278,7 +298,7 @@ function buildRolePicker() {
 function buildCycleWeeksModal(ev) {
     return new ModalBuilder()
         .setCustomId(buildCustomId('evt', ev.id, 'weeks'))
-        .setTitle('Rotation weeks')
+        .setTitle('Rotation weeks & length')
         .addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -292,7 +312,8 @@ function buildCycleWeeksModal(ev) {
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
                     .setCustomId('repeat')
-                    .setLabel('Repeat for how many days? (1 = one day)')
+                    // Counting the first day, so "3" is three days, not four.
+                    .setLabel('How many days in a row? (1 = single day)')
                     .setStyle(TextInputStyle.Short)
                     .setRequired(false)
                     .setPlaceholder('1')
@@ -327,6 +348,7 @@ module.exports = {
     buildCycleWeeksModal,
     buildAnchorModal,
     buildStartDatePicker,
+    buildCycleWeekPicker,
     buildChannelPicker,
     buildRolePicker
 };

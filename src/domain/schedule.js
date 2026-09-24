@@ -1,5 +1,5 @@
 const { TIME_REGEX, DATE_REGEX } = require('../config/constants');
-const { startDateParts, subtractLead } = require('../lib/time');
+const { startDateParts } = require('../lib/time');
 
 const DAY_MS = 86400000;
 const CYCLE_WEEKS = 4;
@@ -94,24 +94,24 @@ function nextFireAfter(ev, config, after) {
         return base;
     }
 
-    // daily / weekly / cycle: fire at the reminder time-of-day on qualifying days.
-    const rm = subtractLead(hour, minute, lead);
+    // daily / weekly / cycle: walk forward over EVENT days, not reminder days.
+    //
+    // "Every Monday" is a statement about when the event happens, so the weekday
+    // (and, for cycle, the rotation week) is read from the event's day. The
+    // reminder is then that instant minus the lead, which may legitimately land
+    // on the day before: a 00:05 event with a 10-minute lead pings at 23:55 the
+    // previous evening. Subtracting from the full instant also wraps across
+    // midnight by construction, with no clock arithmetic of its own.
     const scan = SCAN_DAYS[ev.type] ?? SCAN_DAYS.default;
     for (let i = 0; i < scan; i++) {
-        const instant = new Date(
-            Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate() + i, rm.hour, rm.minute)
-        );
-        if (instant <= after) continue;
+        const eventDay = Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate() + i);
+        const eventAt = eventDay + (hour * 60 + minute) * 60000;
+        const fire = new Date(eventAt - lead * 60000);
 
-        // Qualification is by the reminder's own UTC day, matching how weekly
-        // has always behaved. (A lead large enough to cross midnight therefore
-        // keeps the reminder on the chosen weekday rather than rolling back a
-        // day — a known wrinkle, deliberately left alone here so this change
-        // stays about cycles and anchors.)
-        const day = Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), instant.getUTCDate());
-        if (!firesOnDay(ev, config, day)) continue;
+        if (fire <= after) continue;
+        if (!firesOnDay(ev, config, eventDay)) continue;
 
-        return instant;
+        return fire;
     }
     return null;
 }
