@@ -18,12 +18,26 @@ const { openTestDb } = require('../helpers/testDb');
 
 const GUILD_ID = 'guild-1';
 
-function fakeClient({ guildNames = {} } = {}) {
+// `registry` stands in for Discord's own copy of the commands, keyed by scope. It is
+// passed in rather than held on the client because Discord's copy OUTLIVES the
+// connection: a restart gets a new client and still finds the commands it registered
+// last time. A per-client store would make every restart look like a wiped set.
+function fakeClient({ guildNames = {}, registry = new Map() } = {}) {
     const client = new EventEmitter();
     client.user = { tag: 'BearBot#0001' };
     client.commandSets = [];
+    client.registry = registry;
     client.application = {
-        commands: { set: async (defs, guildId) => client.commandSets.push({ defs, guildId }) }
+        commands: {
+            set: async (defs, guildId) => {
+                registry.set(guildId ?? 'global', defs);
+                client.commandSets.push({ defs, guildId });
+            },
+            fetch: async ({ guildId } = {}) => {
+                const defs = registry.get(guildId ?? 'global') ?? [];
+                return new Map(defs.map((cmd, i) => [String(i), cmd]));
+            }
+        }
     };
     client.channels = { fetch: async id => ({ id, isTextBased: () => true, send: async () => {} }) };
     // Mirrors discord.js: the client caches the guilds it's in, names included.
@@ -139,8 +153,10 @@ describe('app on SQLite', () => {
         );
         await app.shutdown('restart');
 
-        // Same database file, brand new app: what the first run saved must come back.
-        const client = build(openFileDb());
+        // Same database file, brand new app: what the first run saved must come
+        // back. The guild is in the client's cache because the bot is still in it —
+        // startup skips stored servers it has been removed from.
+        const client = build(openFileDb(), { guildNames: { [GUILD_ID]: 'Bear Alliance' } });
         client.emit(Events.ClientReady);
         for (let n = 0; n < 50 && app.scheduler.jobsFor(GUILD_ID).length === 0; n++) {
             await new Promise(resolve => setImmediate(resolve));
@@ -200,7 +216,8 @@ describe('app on SQLite', () => {
     });
 
     test('commands are registered once and then skipped on the next start', async () => {
-        const first = build(openFileDb());
+        const discord = new Map();
+        const first = build(openFileDb(), { registry: discord });
         first.emit(Events.ClientReady);
         for (let n = 0; n < 50 && first.commandSets.length === 0; n++) {
             await new Promise(resolve => setImmediate(resolve));
@@ -208,9 +225,31 @@ describe('app on SQLite', () => {
         assert.equal(first.commandSets.length, 1);
         await app.shutdown('restart');
 
-        const second = build(openFileDb());
+        const second = build(openFileDb(), { registry: discord });
         second.emit(Events.ClientReady);
         for (let n = 0; n < 50; n++) await new Promise(resolve => setImmediate(resolve));
         assert.equal(second.commandSets.length, 0, 'unchanged definitions are not re-registered');
+    });
+
+    // The complement, through the real meta repo: the stored hash still matches, so
+    // before the drift check this start logged "unchanged" and left the server with
+    // no commands at all. Which is what a removal and re-add does to a guild's set.
+    test('but a start that finds Discord empty registers again', async () => {
+        const discord = new Map();
+        const first = build(openFileDb(), { registry: discord });
+        first.emit(Events.ClientReady);
+        for (let n = 0; n < 50 && first.commandSets.length === 0; n++) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        await app.shutdown('restart');
+
+        discord.clear(); // Discord dropped them; the hash in the database did not change
+
+        const second = build(openFileDb(), { registry: discord });
+        second.emit(Events.ClientReady);
+        for (let n = 0; n < 50 && second.commandSets.length === 0; n++) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        assert.equal(second.commandSets.length, 1, 'the wiped set was noticed and replaced');
     });
 });

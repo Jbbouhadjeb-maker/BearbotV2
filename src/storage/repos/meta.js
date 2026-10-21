@@ -5,6 +5,7 @@ function createMetaRepo(db) {
         INSERT INTO meta (key, value) VALUES (?, ?)
         ON CONFLICT (key) DO UPDATE SET value = excluded.value
     `);
+    const del = db.prepare('DELETE FROM meta WHERE key = ?');
 
     return {
         async get(key) {
@@ -12,6 +13,12 @@ function createMetaRepo(db) {
         },
         async set(key, value) {
             upsert.run(key, value);
+        },
+        // Used when the thing a key records has ceased to exist — a guild's command
+        // registration that has been cleared, say. Storing NULL would read the same
+        // through get(), but leaves a row claiming a registration we deliberately undid.
+        async remove(key) {
+            del.run(key);
         }
     };
 }

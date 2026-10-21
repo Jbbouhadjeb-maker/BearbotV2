@@ -1,12 +1,23 @@
 const { TIME_REGEX, DATE_REGEX } = require('../config/constants');
-const { startDateParts } = require('../lib/time');
+const { startDateParts, utcWeekSpan } = require('../lib/time');
+const { effectiveLead, isDigestOnly } = require('./events');
 
 const DAY_MS = 86400000;
 const CYCLE_WEEKS = 4;
 
 // How far ahead to look for the next qualifying day. A cycle event can sit a
 // whole rotation away, so it needs a wider window than daily/weekly.
-const SCAN_DAYS = { cycle: CYCLE_WEEKS * 7 + 7, default: 8 };
+//
+// The +1 is for a lead that crosses midnight. Such an event's fire lands the day
+// BEFORE its event day, so a caller standing exactly on one fire is a day behind
+// where the scan starts counting — and the next qualifying event day sits one
+// past the end of the window. Without it `nextFireAfter` returns null there and
+// `firesInRange` stops after a single fire: 1 over three months instead of 13.
+const MIDNIGHT_LEAD_DAY = 1;
+const SCAN_DAYS = {
+    cycle: CYCLE_WEEKS * 7 + 7 + MIDNIGHT_LEAD_DAY,
+    default: 8 + MIDNIGHT_LEAD_DAY
+};
 
 // THE scheduling rules. Everything is UTC: Kingshot's server time is UTC, so an
 // event's stored time is already the time it fires. The reminder scheduler and
@@ -19,6 +30,21 @@ function rotationWeek(dayMs, anchor) {
     const anchorMs = Date.UTC(anchor.year, anchor.month - 1, anchor.day);
     const weeks = Math.floor(Math.floor((dayMs - anchorMs) / DAY_MS) / 7);
     return (((weeks % CYCLE_WEEKS) + CYCLE_WEEKS) % CYCLE_WEEKS) + 1;
+}
+
+// Which rotation week the server is in right now, or null while no anchor is set.
+//
+// "Right now" means the week this Monday starts, not this instant — a rotation week
+// is a block of seven days, and asking on the Sunday must still answer for the week
+// that is ending. Shared so the panel's rotation line and the setup flow cannot
+// come to different conclusions about what week it is.
+function currentRotationWeek(config = {}, now = new Date()) {
+    if (!config.cycleAnchorDate) return null;
+    const monday = utcWeekSpan(now).start;
+    return rotationWeek(
+        Date.UTC(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate()),
+        startDateParts(config.cycleAnchorDate)
+    );
 }
 
 // The anchor an interval event counts from: its own if set, otherwise the
@@ -56,10 +82,13 @@ function firesOnDay(ev, config, dayMs) {
 // Next reminder instant strictly after `after`, or null if the event would not fire.
 function nextFireAfter(ev, config, after) {
     if (ev.enabled === false) return null;
+    // A window ("vote sometime in the next two days") has no instant to fire at.
+    // It reaches people through the digest instead — see domain/digest.js.
+    if (isDigestOnly(ev)) return null;
     if (!TIME_REGEX.test(ev.time)) return null;
 
     const [hour, minute] = ev.time.split(':').map(Number);
-    const lead = Number(ev.lead) || 0;
+    const lead = effectiveLead(ev, config);
 
     if (ev.type === 'once') {
         if (!ev.date || !DATE_REGEX.test(ev.date)) return null;
@@ -129,4 +158,4 @@ function firesInRange(ev, config, from, to) {
     return res;
 }
 
-module.exports = { nextFireAfter, firesInRange, rotationWeek };
+module.exports = { nextFireAfter, firesInRange, rotationWeek, currentRotationWeek };

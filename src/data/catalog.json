@@ -1,0 +1,1001 @@
+{
+    "cycle": {
+        "weeks": 4,
+        "week_starts_on": 1
+    },
+    "events": [
+        {
+            "key": "swordland_showdown",
+            "name": "Swordland Showdown",
+            "emoji": "⚔️",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                3
+            ],
+            "start_day": "monday",
+            "end_day": "sunday",
+            "default_lead_minutes": 10,
+            "description": "Vote, register for a legion, then fight on Sunday.",
+            "inputs": [
+                {
+                    "key": "legion_1_time",
+                    "type": "time",
+                    "label": "Legion 1 battle time",
+                    "scope": "per_occurrence",
+                    "prompt_at": "registration_prompt"
+                },
+                {
+                    "key": "legion_2_time",
+                    "type": "time",
+                    "label": "Legion 2 battle time",
+                    "scope": "per_occurrence",
+                    "prompt_at": "registration_prompt"
+                }
+            ],
+            "phases": [
+                {
+                    "key": "vote",
+                    "notify": "digest",
+                    "label": "Voting",
+                    "day_offset": 0,
+                    "repeat_days": 2,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": false
+                    },
+                    "action": "Cast your vote on the legion battle times!"
+                },
+                {
+                    "key": "registration",
+                    "notify": "digest",
+                    "label": "Registration",
+                    "day_offset": 2,
+                    "repeat_days": 2,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": false
+                    },
+                    "action": "Submit your battle request to legion you will be available for."
+                },
+                {
+                    "key": "registration_prompt",
+                    "notify": "prompt",
+                    "label": "Set the legion times",
+                    "day_offset": 2,
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "collects": [
+                        "legion_1_time",
+                        "legion_2_time"
+                    ],
+                    "action": "Registration is open — submit your battle request for a legion.",
+                    "note": "Posted to the officers at the start of registration day. Whatever the leaders enter is announced to members straight away, so people know which legion to register for, and both Sunday battles are scheduled from it."
+                },
+                {
+                    "key": "battle_legion_1",
+                    "notify": "reminder",
+                    "label": "Battle — Legion 1",
+                    "day": "sunday",
+                    "audience": "everyone",
+                    "time_from": "legion_1_time",
+                    "action": "Be online for the Legion 1 battle, burn them all!"
+                },
+                {
+                    "key": "battle_legion_2",
+                    "notify": "reminder",
+                    "label": "Battle — Legion 2",
+                    "day": "sunday",
+                    "audience": "everyone",
+                    "time_from": "legion_2_time",
+                    "action": "Be online for the Legion 2 battle, burn them all!"
+                }
+            ],
+            "source": "user",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "tri_alliance_clash",
+            "name": "Tri-Alliance Clash",
+            "emoji": "🤝",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                3
+            ],
+            "start_day": "monday",
+            "end_day": "saturday",
+            "default_lead_minutes": 10,
+            "description": "Like Swordland, but the battle lands on Saturday.",
+            "inputs": [
+                {
+                    "key": "legion_1_time",
+                    "type": "time",
+                    "label": "Legion 1 battle time",
+                    "scope": "per_occurrence",
+                    "prompt_at": "registration_prompt"
+                },
+                {
+                    "key": "legion_2_time",
+                    "type": "time",
+                    "label": "Legion 2 battle time",
+                    "scope": "per_occurrence",
+                    "prompt_at": "registration_prompt"
+                }
+            ],
+            "phases": [
+                {
+                    "key": "vote",
+                    "notify": "digest",
+                    "label": "Voting",
+                    "day_offset": 0,
+                    "repeat_days": 2,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": false
+                    },
+                    "action": "Cast your vote on the legion battle times!"
+                },
+                {
+                    "key": "registration",
+                    "notify": "digest",
+                    "label": "Registration",
+                    "day_offset": 2,
+                    "repeat_days": 2,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": false
+                    },
+                    "action": "Submit your battle request to a legion."
+                },
+                {
+                    "key": "registration_prompt",
+                    "notify": "prompt",
+                    "label": "Set the legion times",
+                    "day_offset": 2,
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "collects": [
+                        "legion_1_time",
+                        "legion_2_time"
+                    ],
+                    "action": "Registration is open — submit your battle request for a legion.",
+                    "note": "As Swordland, but the battles land on Saturday."
+                },
+                {
+                    "key": "battle_legion_1",
+                    "notify": "reminder",
+                    "label": "Battle — Legion 1",
+                    "day": "saturday",
+                    "audience": "everyone",
+                    "time_from": "legion_1_time",
+                    "action": "Be online for the Legion 1 battle! Kick them from buildings!"
+                },
+                {
+                    "key": "battle_legion_2",
+                    "notify": "reminder",
+                    "label": "Battle — Legion 2",
+                    "day": "saturday",
+                    "audience": "everyone",
+                    "time_from": "legion_2_time",
+                    "action": "Be online for the Legion 2 battle! Kick them from buildings!"
+                }
+            ],
+            "source": "user",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "bear_trap",
+            "name": "Bear Trap",
+            "emoji": "🐻",
+            "category": "alliance",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "interval",
+            "interval_hours": 48,
+            "default_lead_minutes": 10,
+            "description": "Bear Trap, twice a day, every two days from your start day.",
+            "inputs": [
+                {
+                    "key": "bear_1_time",
+                    "type": "time",
+                    "label": "First Bear Trap time",
+                    "scope": "setup"
+                },
+                {
+                    "key": "bear_2_time",
+                    "type": "time",
+                    "label": "Second Bear Trap time",
+                    "scope": "setup"
+                }
+            ],
+            "phases": [
+                {
+                    "key": "bear_1",
+                    "notify": "reminder",
+                    "label": "Bear Trap 1",
+                    "day_offset": 0,
+                    "audience": "everyone",
+                    "time_from": "bear_1_time",
+                    "action": "Kick the bear peach hard!"
+                },
+                {
+                    "key": "bear_2",
+                    "notify": "reminder",
+                    "label": "Bear Trap 2",
+                    "day_offset": 0,
+                    "audience": "everyone",
+                    "time_from": "bear_2_time",
+                    "action": "Kick the bear peach hard!"
+                }
+            ],
+            "notes": "Not on the kingshot.net calendar — each alliance schedules it itself, so both times and the start day come from the alliance.",
+            "source": "user",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "sanctuary_battle",
+            "name": "Sanctuary & Fortress",
+            "emoji": "🏰",
+            "category": "alliance",
+            "tier": "core",
+            "type": "special",
+            "recurrence": "weekly",
+            "cycle_weeks": [
+                1,
+                2,
+                3,
+                4
+            ],
+            "start_day": "wednesday",
+            "end_day": "friday",
+            "default_lead_minutes": 15,
+            "description": "Leaders register, members fight for the sanctuary, leaders hand out rewards.",
+            "inputs": [
+                {
+                    "key": "sanctuary_time_1",
+                    "type": "time",
+                    "label": "Battle 1",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 1
+                },
+                {
+                    "key": "sanctuary_time_2",
+                    "type": "time",
+                    "label": "Battle 2",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 2
+                },
+                {
+                    "key": "sanctuary_time_3",
+                    "type": "time",
+                    "label": "Battle 3",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 3
+                },
+                {
+                    "key": "sanctuary_time_4",
+                    "type": "time",
+                    "label": "Battle 4",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 4
+                },
+                {
+                    "key": "sanctuary_time_5",
+                    "type": "time",
+                    "label": "Battle 5",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 5
+                },
+                {
+                    "key": "sanctuary_time_6",
+                    "type": "time",
+                    "label": "Battle 6",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 6
+                },
+                {
+                    "key": "sanctuary_time_7",
+                    "type": "time",
+                    "label": "Battle 7",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 7
+                },
+                {
+                    "key": "sanctuary_time_8",
+                    "type": "time",
+                    "label": "Battle 8",
+                    "scope": "per_occurrence",
+                    "prompt_at": "battle_time_prompt",
+                    "of": "sanctuary_time",
+                    "index": 8
+                }
+            ],
+            "phases": [
+                {
+                    "key": "registration_1",
+                    "notify": "reminder",
+                    "label": "Registration day 1",
+                    "day_offset": 0,
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "action": "Register the alliance for sanctuary and fortress."
+                },
+                {
+                    "key": "registration_2",
+                    "notify": "reminder",
+                    "label": "Registration day 2",
+                    "day_offset": 1,
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "action": "Confirm the registration."
+                },
+                {
+                    "key": "battle_time_prompt",
+                    "notify": "prompt",
+                    "label": "Set the battle time",
+                    "day_offset": 1,
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "collects": [
+                        "sanctuary_time_1",
+                        "sanctuary_time_2",
+                        "sanctuary_time_3",
+                        "sanctuary_time_4",
+                        "sanctuary_time_5",
+                        "sanctuary_time_6",
+                        "sanctuary_time_7",
+                        "sanctuary_time_8"
+                    ],
+                    "action": "Sanctuary battle is today — join the rally!",
+                    "note": "Asked the DAY BEFORE the battle, not on it. The rally time is decided week to week, and asking on the day leaves no margin — the first summary of the battle day goes out at 01:00 and must already know the time. Members are told as soon as it is set."
+                },
+                {
+                    "key": "battle_1",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 1",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_1",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_2",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 2",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_2",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_3",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 3",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_3",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_4",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 4",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_4",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_5",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 5",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_5",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_6",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 6",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_6",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_7",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 7",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_7",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "battle_8",
+                    "notify": "reminder",
+                    "label": "Sanctuary battle 8",
+                    "day_offset": 2,
+                    "audience": "everyone",
+                    "time_from": "sanctuary_time_8",
+                    "action": "Join the rally for sanctuary battle!"
+                },
+                {
+                    "key": "rewards",
+                    "notify": "reminder",
+                    "label": "Reward distribution",
+                    "day_offset": 2,
+                    "audience": "leaders",
+                    "time_offset_minutes": 30,
+                    "duration_days": 1,
+                    "action": "Rewards are open — distribute them.",
+                    "note": "ONE message, after the last battle of the day, listing how long is left on each. A reminder per battle would be up to eight officer pings on a Friday; this is one, and it is the only one that can state every window at once.\nEach window runs `duration_days` from its own battle, so with battles at 13:00, 14:00 and 17:00 the message goes out at 17:30 and reads 19½, 20½ and 23½ hours left. Both the hour and the wording are worked out when leaders answer the form, not at send time — the same rule the legion times follow, so the scheduler never has to consult one event to find out about another.",
+                    "time_after": [
+                        "sanctuary_time_1",
+                        "sanctuary_time_2",
+                        "sanctuary_time_3",
+                        "sanctuary_time_4",
+                        "sanctuary_time_5",
+                        "sanctuary_time_6",
+                        "sanctuary_time_7",
+                        "sanctuary_time_8"
+                    ]
+                }
+            ],
+            "notes": "Wednesday→Friday: registration Wednesday and Thursday, the battle Friday. The battle is a real rally at a real time, decided week to week like the Swordland legion times, so leaders are asked on Thursday — a day ahead, so the battle morning's summary already knows it. Reward distribution opens 30 minutes after the battle and stays open 24 hours, so it is timed from the same answer rather than given an hour of its own.",
+            "source": "user + kingshot.net calendar",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "kings_castle",
+            "name": "King's Castle",
+            "emoji": "👑",
+            "category": "server",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2
+            ],
+            "start_day": "saturday",
+            "end_day": "saturday",
+            "default_lead_minutes": 30,
+            "description": "Castle battle inside your own server.",
+            "phases": [
+                {
+                    "key": "battle",
+                    "notify": "reminder",
+                    "label": "Castle battle",
+                    "day_offset": 0,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": true
+                    },
+                    "end_time_utc": "17:00",
+                    "action": "Castle battle is open — join the fight!"
+                }
+            ],
+            "notes": "Known internally as the \"internal castle battle\" — confirmed to be the same event the calendar calls King's Castle.",
+            "source": "user + kingshot.net calendar",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "kvk_battle_phase",
+            "name": "KvK Battle Phase",
+            "emoji": "🔥",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                4
+            ],
+            "start_day": "saturday",
+            "end_day": "monday",
+            "default_lead_minutes": 30,
+            "description": "The KvK fighting window.",
+            "phases": [
+                {
+                    "key": "battle_window",
+                    "notify": "reminder",
+                    "label": "Battle phase opens",
+                    "day_offset": 0,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "10:00",
+                        "fixed": true
+                    },
+                    "end_time_utc": "22:00",
+                    "action": "KvK battle phase is here! Shield up before 10 UTC or whenever you are away!"
+                },
+                {
+                    "key": "triage",
+                    "notify": "reminder",
+                    "label": "Field triage",
+                    "day_offset": 0,
+                    "duration_days": 2,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "22:00",
+                        "fixed": true
+                    },
+                    "action": "Battle phase is over — heal your troops."
+                }
+            ],
+            "notes": "The battle window is Saturday 10:00-22:00 UTC; triage opens at 22:00 for healing troops and the calendar runs it through to Monday. Confirm the exact hour triage closes if a closing reminder is wanted.",
+            "source": "user + kingshot.net calendar",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "kvk_castle_battle",
+            "name": "KvK Castle Battle",
+            "emoji": "🏰",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                4
+            ],
+            "start_day": "saturday",
+            "end_day": "saturday",
+            "default_lead_minutes": 30,
+            "description": "Castle battle against the matched kingdom, inside the KvK window.",
+            "phases": [
+                {
+                    "key": "battle",
+                    "notify": "reminder",
+                    "label": "Castle battle",
+                    "day_offset": 0,
+                    "audience": "everyone",
+                    "time": {
+                        "utc": "12:00",
+                        "fixed": true
+                    },
+                    "end_time_utc": "17:00",
+                    "action": "KvK castle battle is open."
+                }
+            ],
+            "notes": "Sits inside the KvK battle phase window (10:00-22:00 UTC).",
+            "source": "user + kingshot.net calendar",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "alliance_championship",
+            "name": "Alliance Championship",
+            "emoji": "🛡️",
+            "category": "alliance",
+            "tier": "core",
+            "type": "competition",
+            "recurrence": "weekly",
+            "cycle_weeks": [
+                1,
+                2,
+                3,
+                4
+            ],
+            "start_day": "monday",
+            "end_day": "friday",
+            "default_lead_minutes": 15,
+            "description": "Members register and compete for two days; leaders run it from there.",
+            "phases": [
+                {
+                    "key": "registration",
+                    "notify": "digest",
+                    "label": "Registration",
+                    "day_offset": 0,
+                    "repeat_days": 2,
+                    "audience": "everyone",
+                    "action": "Add/update your formation as instructed by your alliance leaders!"
+                },
+                {
+                    "key": "leader_operation",
+                    "notify": "digest",
+                    "label": "Leader operation",
+                    "day_offset": 2,
+                    "repeat_days": 3,
+                    "audience": "leaders",
+                    "action": "Review and adjust the formation."
+                }
+            ],
+            "notes": "Monday to FRIDAY, not Sunday: registration Monday and Tuesday, then leaders act each day Wednesday, Thursday and Friday.\nIt was `repeat_days: 5` and `end_day: sunday`, which put a leader reminder in the summary on the Saturday and Sunday after the event had finished — reported from a live server on a Friday.",
+            "source": "user",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "vikings_vengeance",
+            "name": "Vikings Vengeance",
+            "emoji": "🪓",
+            "category": "alliance",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2,
+                4
+            ],
+            "start_day": "tuesday",
+            "end_day": "thursday",
+            "default_lead_minutes": 10,
+            "description": "Viking hunts — the alliance sets the time.",
+            "inputs": [
+                {
+                    "key": "viking_1_time",
+                    "type": "time",
+                    "label": "Tuesday hunt time",
+                    "scope": "setup"
+                },
+                {
+                    "key": "viking_2_time",
+                    "type": "time",
+                    "label": "Thursday hunt time",
+                    "scope": "setup"
+                }
+            ],
+            "phases": [
+                {
+                    "key": "time_prompt",
+                    "notify": "prompt",
+                    "label": "Set the viking time",
+                    "day": "monday",
+                    "audience": "leaders",
+                    "time": {
+                        "utc": "00:00",
+                        "fixed": true
+                    },
+                    "collects": [
+                        "viking_1_time",
+                        "viking_2_time"
+                    ],
+                    "action": "Viking starts tomorrow — what time do your hunts run?",
+                    "note": "Viking is the only rotation-week event whose time the alliance picks rather than the game. Asking at setup meant a server joining in week 1 or 3 was asked for an hour it would not use for a fortnight, with nothing saying when. So it is asked on its own week, like every other week-restricted event.\nUnlike the vote-decided forms, this one asks ONCE: `viking_time` is scope `setup`, so answering it sticks and the form stops posting. Monday rather than the Sunday before, because a cycle phase is filtered by rotation week and a Sunday form would land in the week before and never fire."
+                },
+                {
+                    "key": "hunt_1",
+                    "notify": "reminder",
+                    "label": "Tuesday hunt",
+                    "day": "tuesday",
+                    "audience": "everyone",
+                    "time_from": "viking_1_time",
+                    "action": "Reinforce your friends and be online for viking!"
+                },
+                {
+                    "key": "hunt_2",
+                    "notify": "reminder",
+                    "label": "Thursday hunt",
+                    "day": "thursday",
+                    "audience": "everyone",
+                    "time_from": "viking_2_time",
+                    "action": "Reinforce your friends and be online for viking!"
+                }
+            ],
+            "notes": "Tuesday and Thursday only — Wednesday is not active, despite the calendar showing the event as Tuesday→Thursday.\nThe two hunts run at DIFFERENT hours, so each has its own input and its own phase, the way Bear Trap 1 and Bear Trap 2 do. One shared `viking_time` fired both at the same time, which was wrong.",
+            "source": "user + kingshot.net calendar",
+            "confidence": "confirmed"
+        },
+        {
+            "key": "alliance_brawl",
+            "name": "Alliance Brawl",
+            "emoji": "👊",
+            "category": "alliance",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1
+            ],
+            "start_day": "monday",
+            "end_day": "sunday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "alliance_mobilization",
+            "name": "Alliance Mobilization",
+            "emoji": "📋",
+            "category": "alliance",
+            "tier": "core",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                3
+            ],
+            "start_day": "monday",
+            "end_day": "saturday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "desert_trial",
+            "name": "Desert Trial / Champion's Way",
+            "emoji": "🏜️",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                3
+            ],
+            "start_day": "wednesday",
+            "end_day": "friday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "armament_competition_1",
+            "name": "Armament Competition 1",
+            "emoji": "⚒️",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                3
+            ],
+            "start_day": "monday",
+            "end_day": "tuesday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "armament_competition_2",
+            "name": "Armament Competition 2",
+            "emoji": "⚒️",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                3
+            ],
+            "start_day": "friday",
+            "end_day": "saturday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "officer_project_1",
+            "name": "Officer Project 1",
+            "emoji": "🎖️",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                3
+            ],
+            "start_day": "wednesday",
+            "end_day": "thursday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "officer_project_2",
+            "name": "Officer Project 2",
+            "emoji": "🎖️",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1,
+                2,
+                3
+            ],
+            "start_day": "monday",
+            "end_day": "tuesday",
+            "notes": "Days corrected to Monday→Tuesday by the maintainer; the calendar's own data is inconsistent (Sunday→Monday in weeks 1 and 3, Monday→Monday in week 2). Still a stub: no phases or times defined yet.",
+            "source": "user + kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "fishing",
+            "name": "Fishing",
+            "emoji": "🎣",
+            "category": "personal",
+            "tier": "optional",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1
+            ],
+            "start_day": "tuesday",
+            "end_day": "thursday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "champagne_fair",
+            "name": "Champagne Fair",
+            "emoji": "🥂",
+            "category": "personal",
+            "tier": "optional",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                1
+            ],
+            "start_day": "monday",
+            "end_day": "tuesday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "all_out",
+            "name": "All Out",
+            "emoji": "💥",
+            "category": "server",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2,
+                4
+            ],
+            "start_day": "friday",
+            "end_day": "saturday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "golden_glaives",
+            "name": "Golden Glaives",
+            "emoji": "🗡️",
+            "category": "server",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2,
+                4
+            ],
+            "start_day": "monday",
+            "end_day": "tuesday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "eternitys_reach",
+            "name": "Eternity's Reach",
+            "emoji": "🌌",
+            "category": "server",
+            "tier": "core",
+            "type": "battle",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2,
+                4
+            ],
+            "start_day": "tuesday",
+            "end_day": "tuesday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "defeat_beasts",
+            "name": "Defeat Beasts",
+            "emoji": "🐗",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2,
+                4
+            ],
+            "start_day": "tuesday",
+            "end_day": "wednesday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "strongest_governor",
+            "name": "Strongest Governor",
+            "emoji": "🏆",
+            "category": "personal",
+            "tier": "optional",
+            "type": "competition",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                2
+            ],
+            "start_day": "monday",
+            "end_day": "sunday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "kvk_matchmaking",
+            "name": "KvK Matchmaking",
+            "emoji": "🔎",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                3
+            ],
+            "start_day": "saturday",
+            "end_day": "sunday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "kvk_prep_phase",
+            "name": "KvK Prep Phase",
+            "emoji": "🛠️",
+            "category": "kingdom",
+            "tier": "core",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                4
+            ],
+            "start_day": "monday",
+            "end_day": "friday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        },
+        {
+            "key": "mystic_divination",
+            "name": "Mystic Divination",
+            "emoji": "🔮",
+            "category": "personal",
+            "tier": "optional",
+            "type": "special",
+            "recurrence": "cycle",
+            "cycle_weeks": [
+                3
+            ],
+            "start_day": "friday",
+            "end_day": "saturday",
+            "source": "kingshot.net calendar",
+            "confidence": "uncertain"
+        }
+    ]
+}

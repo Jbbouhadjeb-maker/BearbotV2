@@ -243,3 +243,65 @@ describe('router dispatch', () => {
         assert.equal(new Set(names).size, names.length);
     });
 });
+
+// Discord allows THREE SECONDS for a first response and then discards the token.
+// A route that talks to Discord before it answers can blow that — the officer form
+// did, in production, and came back `10062 Unknown interaction`. `defer` acknowledges
+// first, which turns three seconds into fifteen minutes.
+describe('router deferral', () => {
+    const base = { name: 'r', kind: 'button', match: 'go', permission: null };
+    const press = () => fakeInteraction({ kind: 'button', customId: 'go' });
+
+    test("defer: 'update' acknowledges before the handler runs", async () => {
+        const seen = [];
+        const route = createRouter([{ ...base, defer: 'update', handle: i => seen.push(i.calls.map(c => c.method)) }], {
+            logger: silentLogger
+        });
+
+        const i = press();
+        await route(i, {});
+
+        assert.deepEqual(seen, [['deferUpdate']], 'the handler started already acknowledged');
+    });
+
+    test('a route without it is untouched', async () => {
+        const seen = [];
+        const route = createRouter([{ ...base, handle: i => seen.push(i.calls.length) }], { logger: silentLogger });
+
+        await route(press(), {});
+
+        assert.deepEqual(seen, [0], 'nothing was sent on its behalf');
+    });
+
+    // At startup like the other route fields, rather than on the first click.
+    test('an unknown defer value is refused when the routes are built', () => {
+        assert.throws(
+            () => createRouter([{ ...base, defer: 'reply-ish', handle: () => {} }], { logger: silentLogger }),
+            /unknown defer/
+        );
+    });
+
+    // The deferral consumes the first response, so the error path has to follow up
+    // instead of replying — otherwise a handler that throws leaves the user with
+    // a spinner and no explanation.
+    test('a handler that throws after deferring still explains itself', async () => {
+        const route = createRouter(
+            [
+                {
+                    ...base,
+                    defer: 'update',
+                    handle: () => {
+                        throw new Error('boom');
+                    }
+                }
+            ],
+            { logger: silentLogger }
+        );
+
+        const i = press();
+        await route(i, {});
+
+        const told = i.calls.find(c => c.method === 'followUp');
+        assert.equal(told?.payload.content, ERROR_MESSAGE);
+    });
+});

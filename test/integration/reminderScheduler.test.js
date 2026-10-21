@@ -11,7 +11,12 @@ const GID = 'guild-1';
 const DAY = 24 * 60 * 60 * 1000;
 
 function event(props) {
+    // Mirrors what the repository does on save: a lead someone chose becomes the
+    // per-event override. Without this a fixture describes a row the database
+    // could never hold.
+    const lead = props?.leadOverride ?? props?.lead ?? 0;
     return {
+        leadOverride: lead,
         id: 'e',
         name: 'Event',
         emoji: '🐻',
@@ -197,6 +202,51 @@ describe('reminder scheduler — ticking', () => {
         assert.ok(h.ops.messages.some(([lvl, text]) => lvl === 'error' && /channel gone/.test(text)));
     });
 
+    // The row is claimed BEFORE the send, which is what stops a crash mid-batch
+    // repeating a ping. It was claimed as 'sent', so a send that then threw was
+    // filed as a delivery — the record said the reminder went out when nobody got
+    // it, which is the one thing an audit trail must not do.
+    describe('a send that fails', () => {
+        const failing = () => {
+            const h = setup(guild([event({ id: 'e', time: '12:00', lead: 0 })]));
+            h.client.channels.fetch = async () => {
+                throw new Error('channel gone');
+            };
+            return h;
+        };
+        const DUE = new Date('2026-09-15T12:00:00.000Z');
+
+        test('is recorded as failed, not as sent', async () => {
+            const h = failing();
+            await scheduler.tick();
+            h.at('2026-09-15T12:00:30.000Z');
+            await scheduler.tick();
+
+            assert.equal(await h.fires.statusOf('e', DUE), 'failed');
+        });
+
+        // The other half, and it matters as much: "fixing" this by claiming after
+        // the send would satisfy the assertion above and reintroduce duplicates.
+        test('but stays claimed, so it is never retried', async () => {
+            const h = failing();
+            await scheduler.tick();
+            h.at('2026-09-15T12:00:30.000Z');
+            await scheduler.tick();
+
+            // The channel comes back, and the past reminder must still not fire:
+            // a reminder that arrives late lies about its timing.
+            h.client.channels.fetch = async id => ({
+                name: `chan-${id}`,
+                send: async content => h.client.sent.push({ channelId: id, content })
+            });
+            h.at('2026-09-15T12:01:00.000Z');
+            await scheduler.tick();
+
+            assert.equal(h.client.sent.length, 0, 'the claim still holds');
+            assert.equal(await h.fires.statusOf('e', DUE), 'failed');
+        });
+    });
+
     test('a one-time event removes itself after firing', async () => {
         const date = utcDateIn(0);
         const h = setup(guild([event({ id: 'once-1', type: 'once', date, time: '23:59', lead: 0 })]), {
@@ -347,5 +397,416 @@ describe('reminder scheduler — startup', () => {
 
         assert.equal(await h.fires.statusOf('old-event', ancient), null, 'the ancient record is pruned');
         assert.equal(await h.fires.statusOf('recent-event', recent), 'sent', 'recent records are kept');
+    });
+});
+
+describe('reminder scheduler — the digest', () => {
+    const { expandSeedSet } = require('../../src/domain/catalog');
+
+    // Monday 7 September 2026 is rotation week 1, so Swordland is in its voting
+    // days and there is something for a digest to say.
+    const MONDAY = '2026-09-07T07:59:30.000Z';
+
+    const seededGuild = (props = {}) =>
+        guild(expandSeedSet(), {
+            startDate: '2026-09-01',
+            cycleAnchorDate: '2026-09-07',
+            digestTimes: ['08:00'],
+            ...props
+        });
+
+    // The first tick only establishes a baseline — nothing can be "since the
+    // last tick" when there has not been one.
+    async function started(config, now) {
+        const h = setup(config, { now: new Date(now) });
+        await scheduler.tick();
+        return h;
+    }
+
+    async function tickAcross(h, to) {
+        h.at(to);
+        await scheduler.tick();
+    }
+
+    test('sends at the configured time, to the reminder channel', async () => {
+        const h = await started(seededGuild(), MONDAY);
+        await tickAcross(h, '2026-09-07T08:00:30.000Z');
+
+        assert.equal(h.client.sent.length, 1);
+        assert.equal(h.client.sent[0].channelId, 'channel-1');
+        const embed = h.client.sent[0].content.embeds[0].toJSON();
+        assert.equal(embed.title, '📅 Today in the alliance');
+        assert.match(embed.fields[0].value, /Swordland Showdown — Voting/);
+    });
+
+    test('does not send again on the next tick', async () => {
+        const h = await started(seededGuild(), MONDAY);
+        await tickAcross(h, '2026-09-07T08:00:30.000Z');
+        await tickAcross(h, '2026-09-07T08:01:00.000Z');
+        assert.equal(h.client.sent.length, 1, 'the claim is what stops a second copy');
+    });
+
+    test('sends nothing at a time that is not a digest time', async () => {
+        const h = await started(seededGuild(), '2026-09-07T09:59:30.000Z');
+        await tickAcross(h, '2026-09-07T10:00:30.000Z');
+        assert.equal(h.client.sent.length, 0);
+    });
+
+    test('says nothing on a day with nothing to say', async () => {
+        // Swordland alone, which runs in weeks 1 and 3 — so a week-2 Monday is
+        // genuinely empty. The full seed set has no quiet day: Alliance
+        // Championship's phases between them cover Monday to Sunday.
+        const swordlandOnly = expandSeedSet().filter(ev => ev.presetKey === 'swordland_showdown');
+        const h = await started(
+            guild(swordlandOnly, {
+                startDate: '2026-09-01',
+                cycleAnchorDate: '2026-09-07',
+                digestTimes: ['08:00']
+            }),
+            '2026-09-14T07:59:30.000Z'
+        );
+        await tickAcross(h, '2026-09-14T08:00:30.000Z');
+        assert.equal(h.client.sent.length, 0, 'an empty digest is not sent');
+
+        // And it is recorded as what it was. The row is claimed before the digest
+        // is built, so deliberate silence used to be filed as a delivery — the same
+        // defect as a failed send, in the other direction.
+        assert.equal(await h.fires.statusOf('digest:everyone', new Date('2026-09-14T08:00:00.000Z')), 'skipped');
+    });
+
+    test('a digest that throws is recorded as failed, and not retried', async () => {
+        const h = await started(seededGuild(), MONDAY);
+        h.client.channels.fetch = async () => {
+            throw new Error('channel gone');
+        };
+        await tickAcross(h, '2026-09-07T08:00:30.000Z');
+
+        const when = new Date('2026-09-07T08:00:00.000Z');
+        assert.equal(await h.fires.statusOf('digest:everyone', when), 'failed');
+        assert.ok(h.ops.messages.some(([lvl, text]) => lvl === 'error' && /channel gone/.test(text)));
+
+        await tickAcross(h, '2026-09-07T08:01:00.000Z');
+        assert.equal(h.client.sent.length, 0, 'still claimed — a summary of a past moment is not re-sent');
+    });
+
+    test('digest_enabled = false turns it off entirely', async () => {
+        const h = await started(seededGuild({ digestEnabled: false }), MONDAY);
+        await tickAcross(h, '2026-09-07T08:00:30.000Z');
+        assert.equal(h.client.sent.length, 0);
+    });
+
+    // One ping a day, on the summary that lands before the day's first event.
+    // The rest post quietly and stay readable in the channel.
+    test("only one of the day's summaries carries a mention", async () => {
+        const h = await started(seededGuild({ digestTimes: ['01:00', '08:00', '14:00'] }), '2026-09-07T00:59:30.000Z');
+
+        for (const t of ['01:00', '08:00', '14:00']) {
+            await tickAcross(h, `2026-09-07T${t.replace(':', ':')}:30.000Z`);
+        }
+
+        const mentions = h.client.sent.map(s => s.content.content);
+        assert.equal(h.client.sent.length, 3, 'all three summaries posted');
+        assert.equal(mentions.filter(Boolean).length, 1, `exactly one pinged, got ${JSON.stringify(mentions)}`);
+        assert.ok(mentions[0], 'and it is the first — nothing is timed before 01:00 that day');
+    });
+
+    test('several digest times each fire once', async () => {
+        const h = await started(seededGuild({ digestTimes: ['08:00', '14:00'] }), MONDAY);
+        await tickAcross(h, '2026-09-07T08:00:30.000Z');
+        assert.equal(h.client.sent.length, 1);
+
+        await tickAcross(h, '2026-09-07T14:00:30.000Z');
+        assert.equal(h.client.sent.length, 2);
+    });
+
+    describe('officers', () => {
+        // Wednesday: the Championship leader operation runs, which is a leaders-only
+        // WINDOW — Sanctuary's registration is a timed reminder now, not a digest
+        // entry, so it is not what a digest test should lean on.
+        const WEDNESDAY = '2026-09-09T07:59:30.000Z';
+
+        test('with an officer channel, they get their own', async () => {
+            const h = await started(seededGuild({ leaderChannelId: 'officers' }), WEDNESDAY);
+            await tickAcross(h, '2026-09-09T08:00:30.000Z');
+
+            const channels = h.client.sent.map(s => s.channelId).sort();
+            assert.deepEqual(channels, ['channel-1', 'officers']);
+
+            const officer = h.client.sent.find(s => s.channelId === 'officers').content.embeds[0].toJSON();
+            assert.match(officer.fields[0].value, /Leader operation/);
+        });
+
+        test('without one, their work rides along in the member digest', async () => {
+            const h = await started(seededGuild(), WEDNESDAY);
+            await tickAcross(h, '2026-09-09T08:00:30.000Z');
+
+            assert.equal(h.client.sent.length, 1);
+            const fields = h.client.sent[0].content.embeds[0].toJSON().fields;
+            assert.ok(
+                fields.some(f => f.name === '🎖️ For leaders'),
+                'officer work is marked rather than dropped'
+            );
+        });
+
+        // The officer channel and both roles are optional and can now be CLEARED
+        // again, so every one of them being null is a state a server can reach by
+        // pressing buttons rather than only on day one. Nothing may need a guard.
+        test('with every optional setting cleared, officer work still goes out and still pings', async () => {
+            const h = await started(
+                seededGuild({ leaderChannelId: null, leaderRole: null, mentionRole: null }),
+                WEDNESDAY
+            );
+            await tickAcross(h, '2026-09-09T08:00:30.000Z');
+
+            assert.equal(h.client.sent.length, 1, 'one digest, in the reminder channel');
+            assert.equal(h.client.sent[0].channelId, 'channel-1');
+            assert.equal(h.client.sent[0].content.content, '@everyone', 'and it pings, rather than mentioning nobody');
+            assert.ok(h.client.sent[0].content.embeds[0].toJSON().fields.some(f => f.name === '🎖️ For leaders'));
+        });
+    });
+
+    test('a window never produces a reminder of its own', async () => {
+        // Across the whole voting day, at every tick a reminder could fire on.
+        const h = await started(seededGuild({ digestTimes: [] }), '2026-09-07T00:00:00.000Z');
+        for (let hour = 1; hour <= 23; hour++) {
+            await tickAcross(h, `2026-09-07T${String(hour).padStart(2, '0')}:00:30.000Z`);
+        }
+        assert.equal(h.client.sent.length, 0, 'voting is a window; it has no instant to fire at');
+    });
+});
+
+// A server set up partway through a rotation week has already missed that week's
+// forms: they came due while it had no channel, so `dueBetween` skipped the guild
+// and nothing was sent. Six battles then fired with no time, and nothing could
+// supply one — the officer digest said "waiting on a time" every morning with
+// nothing on screen to answer, and the next form was up to four weeks out.
+describe('reminder scheduler — a form that was missed', () => {
+    const { expandSeedSet } = require('../../src/domain/catalog');
+    const { anchorForWeek } = require('../../src/lib/time');
+
+    // Thursday 1 October 2026, set up as rotation week 3 — the reported case.
+    const THURSDAY = new Date('2026-10-01T12:00:00.000Z');
+
+    // Setup FINISHED, which the catch-up now requires: nothing is posted while the
+    // guided flow still has steps outstanding, because a half-set-up server has no
+    // officer channel yet and the forms would land in the general channel.
+    //
+    // So the setup-scope times are answered here. The per-occurrence ones are left
+    // open on purpose — they are what these tests are about.
+    const setUpFully = (events = expandSeedSet()) => {
+        for (const ev of events) {
+            if (ev.timeSource?.match(/bear|viking/)) Object.assign(ev, { timeConfirmed: true, enabled: true });
+        }
+        return events;
+    };
+
+    const week3 = (events = setUpFully()) =>
+        guild(events, { startDate: '2026-10-01', cycleAnchorDate: anchorForWeek(THURSDAY, 3) });
+
+    const started = (config = week3(), now = THURSDAY) => setup(config, { now });
+    const formsSent = h => h.client.sent.filter(s => s.content?.embeds).map(s => s.content.embeds[0].toJSON().title);
+
+    test('posts the forms that came due before the server was configured', async () => {
+        const h = started();
+        assert.equal(await scheduler.catchUpPrompts(GID), 3);
+
+        const titles = formsSent(h).join(' | ');
+        assert.match(titles, /Swordland/);
+        assert.match(titles, /Tri-Alliance/);
+        assert.match(titles, /Sanctuary/);
+    });
+
+    test('and does not post them again, however often it runs', async () => {
+        const h = started();
+        await scheduler.catchUpPrompts(GID);
+        assert.equal(await scheduler.catchUpPrompts(GID), 0, 'the claim on the original due instant holds');
+        assert.equal(formsSent(h).length, 3);
+    });
+
+    // The claim is keyed to the instant the form was ORIGINALLY due, so a form that
+    // went out normally is already recorded and catch-up is a no-op. Asserted
+    // through the record rather than through message counts, because that is the
+    // mechanism doing the work.
+    test('a form that posted normally is not posted a second time', async () => {
+        const h = started();
+        const dueAt = new Date('2026-09-30T00:00:00.000Z');
+        const swordland = h.store
+            .dump()
+            [GID].events.find(ev => ev.presetKey === 'swordland_showdown' && ev.notify === 'prompt');
+        await h.fires.claim(swordland.id, dueAt, 'sent');
+
+        await scheduler.catchUpPrompts(GID);
+        assert.ok(!formsSent(h).some(t => /Swordland/.test(t)), 'already handled');
+    });
+
+    // The bound that stops this becoming "replay everything that ever happened".
+    test('not once the event it timed has passed', async () => {
+        // Monday of week 4: week 3's battles are all behind us.
+        const h = started(week3(), new Date('2026-10-05T12:00:00.000Z'));
+        await scheduler.catchUpPrompts(GID);
+
+        const titles = formsSent(h).join(' | ');
+        assert.ok(!/Swordland/.test(titles), 'Sunday has been and gone');
+        assert.ok(!/Tri-Alliance/.test(titles), 'so has Saturday');
+    });
+
+    test('nor one whose times are already set', async () => {
+        const events = setUpFully();
+        for (const ev of events) {
+            if (ev.timeSource?.startsWith('legion_')) Object.assign(ev, { timeConfirmed: true, enabled: true });
+        }
+        const h = started(week3(events));
+        await scheduler.catchUpPrompts(GID);
+
+        assert.ok(!formsSent(h).some(t => /Swordland|Tri-Alliance/.test(t)), 'nothing left to ask');
+    });
+
+    // The path that repairs a server already in this state: restarting the bot.
+    test('a restart posts them, and says so in the ops channel', async () => {
+        const h = started();
+        assert.equal(await scheduler.catchUpAllPrompts(), 3);
+
+        assert.ok(
+            h.ops.messages.some(([lvl, text]) => lvl === 'info' && /3 officer form\(s\).*were posted/.test(text)),
+            'reported, because it is a late send and should not be silent'
+        );
+        assert.equal(await scheduler.catchUpAllPrompts(), 0, 'and a second restart posts none');
+    });
+
+    // The fault nobody reported: the catch-up runs on every config change, so it
+    // fired on STEP ONE of the guided setup — picking the reminder channel. There is
+    // no officer channel that early, so three officer forms were posted into the
+    // general channel, pinging everyone, while the admin was still on step two.
+    describe('a server part-way through setup', () => {
+        test('gets nothing posted, because there is nowhere right to put it yet', async () => {
+            // Channel picked, nothing else answered — exactly step two of the flow.
+            const h = setup(guild(expandSeedSet(), { startDate: null, cycleAnchorDate: null }), { now: THURSDAY });
+
+            assert.equal(await scheduler.catchUpPrompts(GID), 0);
+            assert.equal(h.client.sent.length, 0, 'nothing in the general channel');
+        });
+
+        // The complement, or the guard would just be "never post": a server that
+        // skipped the flow and configured by hand still gets its forms.
+        test('but a fully configured one still does', async () => {
+            const h = started();
+            assert.equal(await scheduler.catchUpPrompts(GID), 3);
+            assert.equal(h.client.sent.length, 3);
+        });
+
+        // An overdue question IS a setup step now, so holding on every outstanding
+        // step would mean the form was never posted at all — leaving a ManageGuild
+        // admin as the only person who could answer it, and taking the form out of
+        // the officers' own channel.
+        test('and an outstanding FORM step does not hold it back', async () => {
+            const h = started();
+            const { setupSteps } = require('../../src/domain/setup');
+
+            const outstanding = setupSteps(h.store.dump()[GID], THURSDAY);
+            assert.ok(outstanding.length, 'setup is not finished');
+            assert.ok(
+                outstanding.every(step => step.kind === 'form'),
+                'and what is left is only forms'
+            );
+            assert.equal(await scheduler.catchUpPrompts(GID), 3, 'posted anyway');
+        });
+    });
+
+    test('a guild with no channel is left alone', async () => {
+        const h = started(week3(), THURSDAY);
+        scheduler.schedule(GID, { ...week3()[GID], channelId: null });
+        assert.equal(await scheduler.catchUpPrompts(GID), 0);
+        assert.equal(h.client.sent.length, 0);
+    });
+});
+
+// Viking is the only rotation-week event whose time the alliance picks rather than
+// the game, so it is asked by a form on its own week like every other
+// week-restricted event — but its answer is stable, not re-voted. A plain
+// per-occurrence form would re-ask every fortnight and wipe the answer each time.
+describe('reminder scheduler — a form that asks once', () => {
+    const { expandSeedSet } = require('../../src/domain/catalog');
+
+    // Monday 14 September 2026 is a Viking week (week 2 from this anchor), and the
+    // form posts at 00:00 that morning.
+    const MONDAY = '2026-09-14T00:00:00.000Z';
+    const vikingWeek = (events = expandSeedSet()) =>
+        guild(events, { startDate: '2026-09-01', cycleAnchorDate: '2026-09-07' });
+
+    const titles = h => h.client.sent.filter(s => s.content?.embeds).map(s => s.content.embeds[0].toJSON().title);
+    const hunts = h => h.store.dump()[GID].events.filter(ev => ev.phaseKey?.startsWith('hunt'));
+
+    async function tickOver(h, from, to) {
+        h.at(from);
+        await scheduler.tick();
+        h.at(to);
+        await scheduler.tick();
+    }
+
+    test('asks while the time is missing', async () => {
+        const h = setup(vikingWeek(), { now: new Date('2026-09-13T23:59:00.000Z') });
+        await tickOver(h, '2026-09-13T23:59:00.000Z', '2026-09-14T00:00:30.000Z');
+
+        assert.ok(titles(h).some(t => /Vikings Vengeance/.test(t)));
+    });
+
+    // Both halves in one test on purpose: fixing either by breaking the other is
+    // the obvious wrong move, and the suite should not let it pass.
+    test('stops once answered, and leaves the answer alone', async () => {
+        const events = expandSeedSet();
+        for (const ev of events) {
+            if (ev.timeSource?.startsWith('viking_'))
+                Object.assign(ev, { time: '20:00', timeConfirmed: true, enabled: true });
+        }
+        const h = setup(vikingWeek(events), { now: new Date('2026-09-13T23:59:00.000Z') });
+        await tickOver(h, '2026-09-13T23:59:00.000Z', '2026-09-14T00:00:30.000Z');
+
+        assert.ok(!titles(h).some(t => /Vikings Vengeance/.test(t)), 'nothing left to ask');
+        assert.ok(
+            hunts(h).every(h2 => h2.time === '20:00' && h2.timeConfirmed && h2.enabled),
+            'a setup-scope answer survives its own form firing'
+        );
+        assert.equal(
+            await h.fires.statusOf(
+                h.store.dump()[GID].events.find(ev => ev.presetKey === 'vikings_vengeance' && ev.notify === 'prompt')
+                    .id,
+                new Date(MONDAY)
+            ),
+            'skipped',
+            'recorded as what it was, not as a delivery'
+        );
+    });
+
+    // The regression guard for the change above: a vote-decided time must STILL be
+    // cleared when its form comes round, or week 1's hour fires in week 3.
+    test('a per-occurrence form still clears last round’s answer', async () => {
+        const events = expandSeedSet();
+        for (const ev of events) {
+            if (ev.timeSource?.startsWith('legion_')) {
+                Object.assign(ev, { time: '20:00', timeConfirmed: true, enabled: true });
+            }
+        }
+        // Wednesday of week 1 — Swordland's registration form.
+        const h = setup(guild(events, { startDate: '2026-09-01', cycleAnchorDate: '2026-09-07' }), {
+            now: new Date('2026-09-08T23:59:00.000Z')
+        });
+        await tickOver(h, '2026-09-08T23:59:00.000Z', '2026-09-09T00:00:30.000Z');
+
+        // Swordland only: Tri-Alliance runs in week 3, so its form has not come
+        // round and its times are rightly untouched.
+        const saved = h.store.dump()[GID].events;
+        const legions = saved.filter(ev => ev.presetKey === 'swordland_showdown' && ev.timeSource);
+        assert.ok(
+            legions.every(ev => ev.timeConfirmed === false && ev.enabled === false),
+            'cleared, so last cycle’s hour cannot fire'
+        );
+        assert.ok(
+            saved.filter(ev => ev.presetKey === 'tri_alliance_clash' && ev.timeSource).every(ev => ev.timeConfirmed),
+            'and only the event whose form fired is cleared'
+        );
+        assert.ok(
+            titles(h).some(t => /Swordland/.test(t)),
+            'and the form asks again'
+        );
     });
 });

@@ -1,0 +1,18 @@
+-- How many times this occurrence's form is asking for.
+--
+-- Sanctuary can hold several battles in a day, and how many depends on how many
+-- sanctuaries the alliance registered for. The battle rows exist for the most the
+-- game allows; which of them a given week uses is an answer, not a catalog fact.
+--
+-- Written on the FORM row when leaders say how many, and cleared when the form
+-- comes round again. Without it, "waiting on a time" cannot tell a week that owes
+-- three answers from one that owes eight: the officer digest chased five battles
+-- that were not happening, every day, after a correct answer — and the other way
+-- round, a leader who committed to eight and entered five would have left three
+-- silent with nothing chasing them.
+--
+-- It cannot ride on `enabled`: a row that is enabled with no confirmed time fires
+-- at the placeholder hour, which is exactly what dormancy exists to prevent.
+--
+-- NULL means nobody has said yet, which is not the same as zero.
+ALTER TABLE events ADD COLUMN expected_count INTEGER;

@@ -4,7 +4,10 @@ const { syncCommands } = require('./discord/commands/sync');
 const { createPanelRegistry } = require('./discord/panels');
 const { createRouter } = require('./discord/router');
 const { createRoutes } = require('./discord/routes');
+const { checkRouting, firstWritableChannel } = require('./discord/permissions');
+const { buildWelcome, buildWelcomeBack } = require('./discord/ui/welcome');
 const { buildPanel } = require('./discord/ui/panel');
+const { expandSeedSet } = require('./domain/catalog');
 const { createOps, silentOps } = require('./lib/ops');
 const { createGiftCodeScanner } = require('./scheduler/giftCodeScanner');
 const { createReminderScheduler } = require('./scheduler/reminderScheduler');
@@ -51,7 +54,7 @@ function createApp({
         sources = [new KingshotWebsiteSource(), new DiscordGiftCodeSource(client, { channels: [] })];
     }
 
-    const panels = createPanelRegistry({ render: buildPanel, client, repo: guildConfigs });
+    const panels = createPanelRegistry({ render: buildPanel, client, repo: guildConfigs, issuesFor: checkRouting });
     const scheduler = createReminderScheduler({
         client,
         store: guildConfigs,
@@ -79,6 +82,25 @@ function createApp({
     }
 
     // Load, migrate, persist and schedule one guild's config.
+    // Is the bot still in this server?
+    //
+    // Config outlives membership on purpose, so the database holds servers the bot
+    // has been removed from. Scheduling those re-arms every reminder on the next
+    // restart: each fire claims its row, fails the channel fetch and raises an ops
+    // alert, forever. GuildDelete only clears the schedule of the running process.
+    //
+    // Fails OPEN. No cache at all means no information — an injected client in the
+    // tests — not "not a member", and treating it as the latter would be a bot that
+    // silently stops reminding anyone. Only a cache that demonstrably lacks the
+    // server is taken as proof.
+    //
+    // Membership, not availability: an outage marks a guild unavailable but keeps
+    // it cached, and an outage is not a removal.
+    function stillAMember(guildId) {
+        const cache = client.guilds?.cache;
+        return !cache ? true : cache.has(guildId);
+    }
+
     async function resumeGuild(guildId, name) {
         const config = await guildConfigs.load(guildId);
         await guildConfigs.save(guildId, config); // persist any migration to the new shape
@@ -86,17 +108,81 @@ function createApp({
         await rememberName(guildId, name);
     }
 
+    // A server that has never had an event starts with the standard ones already
+    // there, dormant, so setup is filling in times rather than building a list
+    // from nothing.
+    //
+    // Still guarded on being empty even though the caller now decides: two
+    // GuildCreate events for the same server would otherwise race into a double
+    // seed, and the guard costs nothing.
+    async function seedNewGuild(guildId) {
+        const config = await guildConfigs.load(guildId);
+        if (config.events.length) return 0;
+
+        const rows = expandSeedSet();
+        if (!rows.length) return 0;
+
+        config.events = rows;
+        await guildConfigs.save(guildId, config);
+        scheduler.schedule(guildId, config);
+        return rows.length;
+    }
+
+    // Says hello — either for the first time, or to a server whose setup was kept.
+    //
+    // A failure here must never stop the guild being scheduled: the same treatment
+    // rememberName gets, for the same reason. This is a courtesy, not the job.
+    async function welcome(guild, build) {
+        try {
+            const channel = firstWritableChannel(guild);
+            if (!channel) {
+                logger.info(`🤫 [${guild.id}] nowhere to introduce myself — no channel I can post in`);
+                return;
+            }
+            const config = await guildConfigs.load(guild.id);
+            await channel.send(build(config));
+            logger.info(`👋 [${guild.id}] introduced myself in #${channel.name}`);
+        } catch (err) {
+            logger.warn(`⚠️  [${guild.id}] could not post a welcome:`, err.message);
+        }
+    }
+
     async function onReady() {
         logger.info(`✅ Logged in as ${client.user.tag}`);
 
-        syncCommands(client, { devGuildId: env.devGuildId, logger, meta }).catch(err =>
-            logger.error('❌ Failed to register commands:', err)
-        );
+        // A failed registration is the most USER-VISIBLE failure this bot has and was
+        // the only one that did not alert: startup carried on, the bot looked
+        // healthy, and Discord quietly kept whatever command set it already had — so
+        // a command that exists in the code and works when invoked is simply absent,
+        // with nothing anywhere saying why.
+        //
+        // Still not fatal. A bot whose reminders fire with a stale command list is
+        // far better than one that refuses to start.
+        syncCommands(client, { devGuildId: env.devGuildId, logger, meta, ops }).catch(err => {
+            const scope = env.devGuildId ? `guild ${env.devGuildId}` : 'globally';
+            logger.error(
+                `❌ Failed to register commands ${scope} — Discord still has the PREVIOUS set, ` +
+                    'so any command added or renamed since then will not appear. ' +
+                    'Run `npm run commands:deploy` once the cause is fixed. Cause:',
+                err
+            );
+            ops.error(
+                `Could not register slash commands ${scope}: ${err.message}. ` +
+                    'Discord still has the previous set — new or renamed commands are missing for every server.'
+            );
+        });
 
         const guildIds = await guildConfigs.listGuildIds();
+        const mine = guildIds.filter(stillAMember);
+        const left = guildIds.length - mine.length;
+
         logger.info(`🗂️  Loaded config for ${guildIds.length} guild(s)`);
+        if (left) {
+            // Said once, at startup, rather than as an alert per failed send.
+            logger.info(`🚪 Skipping ${left} server(s) the bot is no longer in — their setup is kept for a re-add`);
+        }
         // The cached name backfills servers the bot joined before names were stored.
-        for (const guildId of guildIds) await resumeGuild(guildId, client.guilds?.cache?.get(guildId)?.name);
+        for (const guildId of mine) await resumeGuild(guildId, client.guilds?.cache?.get(guildId)?.name);
 
         // Started after the guilds are loaded, so the first tick sees them all.
         await scheduler.start();
@@ -120,12 +206,38 @@ function createApp({
 
     client.on(Events.InteractionCreate, interaction => route(interaction, ctx));
 
-    // Bot added/re-added to a server while running: resume reminders from saved config.
-    // (Fires only on genuine joins, not for guilds already present at startup.)
+    // Bot added or re-added to a server while running: resume reminders from the
+    // saved config, seeding one that has never been here before.
+    //
+    // Fires only on a genuine join — a guild returning from an outage emits
+    // GuildAvailable, and one already present at startup arrives before the client
+    // is ready. So this really is "somebody invited the bot".
     client.on(Events.GuildCreate, guild => {
         logger.info(`➕ Joined guild ${guild.id} (${guild.name}) — resuming schedule`);
-        resumeGuild(guild.id, guild.name).catch(err => logger.error(`❌ [${guild.id}] resume failed:`, err));
+        onJoin(guild).catch(err => logger.error(`❌ [${guild.id}] resume failed:`, err));
     });
+
+    // Read BEFORE resumeGuild, which writes a row for a server that had none: after
+    // it, a first join and a re-add are indistinguishable.
+    //
+    // A server that is known but has no events — an admin deleted them all — is
+    // reseeded and welcomed as new, which is the honest description of what it is
+    // about to get.
+    async function onJoin(guild) {
+        const known = (await guildConfigs.load(guild.id)).events.length > 0;
+        await resumeGuild(guild.id, guild.name);
+
+        if (known) {
+            logger.info(`🔁 [${guild.id}] setup kept from last time — nothing reseeded`);
+            await welcome(guild, buildWelcomeBack);
+            return;
+        }
+
+        const seeded = await seedNewGuild(guild.id);
+        if (!seeded) return;
+        logger.info(`📚 [${guild.id}] seeded ${seeded} standard event phases (all dormant)`);
+        await welcome(guild, buildWelcome);
+    }
 
     // Servers get renamed; keep the stored name current so it doesn't go stale.
     client.on(Events.GuildUpdate, (oldGuild, newGuild) => {
@@ -134,8 +246,12 @@ function createApp({
         rememberName(newGuild.id, newGuild.name);
     });
 
-    // Bot removed/kicked (or guild outage): cancel live jobs; keep saved config so a future
-    // re-add restores everything.
+    // Bot removed or kicked: cancel live jobs; keep the saved config so a future
+    // re-add restores everything. An outage emits GuildUnavailable instead, so this
+    // really is a removal and not a blip.
+    //
+    // Clearing here covers the running process only. The startup membership check
+    // is what stops the next restart re-arming a server the bot has left.
     client.on(Events.GuildDelete, guild => {
         scheduler.clear(guild.id);
         // Discord can send a partial guild here, so fall back to the stored name.

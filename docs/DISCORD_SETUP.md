@@ -130,7 +130,12 @@ https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&permissions=1
 
 ## Step 6 (optional): Instant slash commands while testing
 
-Global slash commands can take a while to show up. For a test server, register them there instead, where they appear immediately:
+Global slash commands can take up to an hour to show up. For a test server, register them there instead, where they appear immediately.
+
+> **Only do this for a bot that lives in one server.** A guild registration *replaces* the global one for that server rather than adding to it, so while `DEV_GUILD_ID` is set, every **other** server keeps whatever was registered globally last — usually an older, shorter command list. The bot warns about this on startup when it is in more than one server.
+>
+> It also leaves a mark: a server's own commands **shadow** the global ones of the same name, and keep doing so after you unset `DEV_GUILD_ID`. Clear them once with `npm run commands:clear -- <serverId>`.
+
 
 1. In Discord, go to **User Settings → Advanced** and turn on **Developer Mode**.
 2. Right-click your test server's icon and choose **Copy Server ID**.
@@ -140,7 +145,7 @@ Global slash commands can take a while to show up. For a test server, register t
    DEV_GUILD_ID=123456789012345678
    ```
 
-Remove `DEV_GUILD_ID` in production so commands register globally.
+Then remove `DEV_GUILD_ID` — in production and as soon as the bot is in more than one server — so commands register globally again.
 
 ---
 
@@ -185,7 +190,9 @@ If the bot exits with `❌ Invalid environment: DC_TOKEN is required`, `.env` is
 |---|---|
 | `Login failed` / `An invalid token was provided` | The token was reset or copied wrong. Reset it (Step 3) and update `.env`. |
 | `Used disallowed intents` | A privileged intent is requested but not enabled on the Bot page. The current code requests none, so check for local changes. |
-| Slash commands don't appear | The invite lacked the `applications.commands` scope: re-invite with the Step 4 link. Or set `DEV_GUILD_ID` for instant registration. |
+| Slash commands don't appear | The invite lacked the `applications.commands` scope: re-invite with the Step 4 link. |
+| Some commands appear, but not all of them | A scope mismatch. If `DEV_GUILD_ID` is set, only that server has the current list and the rest see the older global one — unset it and restart. If a server was once a `DEV_GUILD_ID`, its own commands shadow the global ones for ever: run `npm run commands:clear -- <serverId>` once. |
+| A global command change hasn't appeared | Global registration can take up to an hour to propagate. The log line `Registered N global commands` confirms Discord accepted it. |
 | Reminder not sent, log shows `Missing Access` | The bot can't see the channel: check the channel overrides (Step 5). |
 | Reminder posted but nobody pinged | The bot lacks **Mention Everyone**, or a channel override denies it. |
 | Saving **Public Bot: Off** gives an error about the install link | Set **Installation → Install Link** to **None** first, then turn Public Bot off. Invite with the OAuth2 URL Generator instead. |

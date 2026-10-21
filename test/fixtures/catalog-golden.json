@@ -1,0 +1,901 @@
+{
+  "swordland_showdown": [
+    {
+      "name": "Swordland Showdown — Voting",
+      "emoji": "⚔️",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        1
+      ],
+      "date": null,
+      "message": "Cast your vote on the legion battle times!",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": [
+        1,
+        3
+      ],
+      "repeatDays": 2,
+      "presetKey": "swordland_showdown",
+      "phaseKey": "vote",
+      "audience": null,
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Swordland Showdown — Registration",
+      "emoji": "⚔️",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Submit your battle request to legion you will be available for.",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": [
+        1,
+        3
+      ],
+      "repeatDays": 2,
+      "presetKey": "swordland_showdown",
+      "phaseKey": "registration",
+      "audience": null,
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Swordland Showdown — Set the legion times",
+      "emoji": "⚔️",
+      "type": "cycle",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Registration is open — submit your battle request for a legion.",
+      "enabled": true,
+      "leadOverride": 0,
+      "cycleWeeks": [
+        1,
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "swordland_showdown",
+      "phaseKey": "registration_prompt",
+      "audience": "leaders",
+      "notify": "prompt",
+      "collects": [
+        "legion_1_time",
+        "legion_2_time"
+      ],
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Swordland Showdown — Battle — Legion 1",
+      "emoji": "⚔️",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        0
+      ],
+      "date": null,
+      "message": "Be online for the Legion 1 battle, burn them all!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        1,
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "swordland_showdown",
+      "phaseKey": "battle_legion_1",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "legion_1_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Swordland Showdown — Battle — Legion 2",
+      "emoji": "⚔️",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        0
+      ],
+      "date": null,
+      "message": "Be online for the Legion 2 battle, burn them all!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        1,
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "swordland_showdown",
+      "phaseKey": "battle_legion_2",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "legion_2_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    }
+  ],
+  "tri_alliance_clash": [
+    {
+      "name": "Tri-Alliance Clash — Voting",
+      "emoji": "🤝",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        1
+      ],
+      "date": null,
+      "message": "Cast your vote on the legion battle times!",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": [
+        3
+      ],
+      "repeatDays": 2,
+      "presetKey": "tri_alliance_clash",
+      "phaseKey": "vote",
+      "audience": null,
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Tri-Alliance Clash — Registration",
+      "emoji": "🤝",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Submit your battle request to a legion.",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": [
+        3
+      ],
+      "repeatDays": 2,
+      "presetKey": "tri_alliance_clash",
+      "phaseKey": "registration",
+      "audience": null,
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Tri-Alliance Clash — Set the legion times",
+      "emoji": "🤝",
+      "type": "cycle",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Registration is open — submit your battle request for a legion.",
+      "enabled": true,
+      "leadOverride": 0,
+      "cycleWeeks": [
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "tri_alliance_clash",
+      "phaseKey": "registration_prompt",
+      "audience": "leaders",
+      "notify": "prompt",
+      "collects": [
+        "legion_1_time",
+        "legion_2_time"
+      ],
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Tri-Alliance Clash — Battle — Legion 1",
+      "emoji": "🤝",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "Be online for the Legion 1 battle! Kick them from buildings!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "tri_alliance_clash",
+      "phaseKey": "battle_legion_1",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "legion_1_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Tri-Alliance Clash — Battle — Legion 2",
+      "emoji": "🤝",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "Be online for the Legion 2 battle! Kick them from buildings!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        3
+      ],
+      "repeatDays": null,
+      "presetKey": "tri_alliance_clash",
+      "phaseKey": "battle_legion_2",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "legion_2_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    }
+  ],
+  "bear_trap": [
+    {
+      "name": "Bear Trap — Bear Trap 1",
+      "emoji": "🐻",
+      "type": "interval",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": 48,
+      "days": [],
+      "date": null,
+      "message": "Kick the bear peach hard!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "bear_trap",
+      "phaseKey": "bear_1",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "bear_1_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Bear Trap — Bear Trap 2",
+      "emoji": "🐻",
+      "type": "interval",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": 48,
+      "days": [],
+      "date": null,
+      "message": "Kick the bear peach hard!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "bear_trap",
+      "phaseKey": "bear_2",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "bear_2_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    }
+  ],
+  "sanctuary_battle": [
+    {
+      "name": "Sanctuary & Fortress — Registration day 1",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Register the alliance for sanctuary and fortress.",
+      "enabled": true,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "registration_1",
+      "audience": "leaders",
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Sanctuary & Fortress — Registration day 2",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        4
+      ],
+      "date": null,
+      "message": "Confirm the registration.",
+      "enabled": true,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "registration_2",
+      "audience": "leaders",
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Sanctuary & Fortress — Set the battle time",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        4
+      ],
+      "date": null,
+      "message": "Sanctuary battle is today — join the rally!",
+      "enabled": true,
+      "leadOverride": 0,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_time_prompt",
+      "audience": "leaders",
+      "notify": "prompt",
+      "collects": [
+        "sanctuary_time_1",
+        "sanctuary_time_2",
+        "sanctuary_time_3",
+        "sanctuary_time_4",
+        "sanctuary_time_5",
+        "sanctuary_time_6",
+        "sanctuary_time_7",
+        "sanctuary_time_8"
+      ],
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 1",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_1",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_1",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 2",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_2",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_2",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 3",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_3",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_3",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 4",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_4",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_4",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 5",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_5",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_5",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 6",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_6",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_6",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 7",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_7",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_7",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Sanctuary battle 8",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Join the rally for sanctuary battle!",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "battle_8",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "sanctuary_time_8",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Sanctuary & Fortress — Reward distribution",
+      "emoji": "🏰",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        5
+      ],
+      "date": null,
+      "message": "Rewards are open — distribute them.",
+      "enabled": false,
+      "leadOverride": 15,
+      "cycleWeeks": null,
+      "repeatDays": null,
+      "presetKey": "sanctuary_battle",
+      "phaseKey": "rewards",
+      "audience": "leaders",
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": 30,
+      "timeConfirmed": false
+    }
+  ],
+  "kings_castle": [
+    {
+      "name": "King's Castle",
+      "emoji": "👑",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "Castle battle is open — join the fight!",
+      "enabled": true,
+      "leadOverride": 30,
+      "cycleWeeks": [
+        2
+      ],
+      "repeatDays": null,
+      "presetKey": "kings_castle",
+      "phaseKey": "battle",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    }
+  ],
+  "kvk_battle_phase": [
+    {
+      "name": "KvK Battle Phase — Battle phase opens",
+      "emoji": "🔥",
+      "type": "cycle",
+      "time": "10:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "KvK battle phase is here! Shield up before 10 UTC or whenever you are away!",
+      "enabled": true,
+      "leadOverride": 30,
+      "cycleWeeks": [
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "kvk_battle_phase",
+      "phaseKey": "battle_window",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "KvK Battle Phase — Field triage",
+      "emoji": "🔥",
+      "type": "cycle",
+      "time": "22:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "Battle phase is over — heal your troops.",
+      "enabled": true,
+      "leadOverride": 30,
+      "cycleWeeks": [
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "kvk_battle_phase",
+      "phaseKey": "triage",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    }
+  ],
+  "kvk_castle_battle": [
+    {
+      "name": "KvK Castle Battle",
+      "emoji": "🏰",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        6
+      ],
+      "date": null,
+      "message": "KvK castle battle is open.",
+      "enabled": true,
+      "leadOverride": 30,
+      "cycleWeeks": [
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "kvk_castle_battle",
+      "phaseKey": "battle",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    }
+  ],
+  "alliance_championship": [
+    {
+      "name": "Alliance Championship — Registration",
+      "emoji": "🛡️",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        1
+      ],
+      "date": null,
+      "message": "Add/update your formation as instructed by your alliance leaders!",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": null,
+      "repeatDays": 2,
+      "presetKey": "alliance_championship",
+      "phaseKey": "registration",
+      "audience": null,
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Alliance Championship — Leader operation",
+      "emoji": "🛡️",
+      "type": "weekly",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        3
+      ],
+      "date": null,
+      "message": "Review and adjust the formation.",
+      "enabled": true,
+      "leadOverride": null,
+      "cycleWeeks": null,
+      "repeatDays": 3,
+      "presetKey": "alliance_championship",
+      "phaseKey": "leader_operation",
+      "audience": "leaders",
+      "notify": "digest",
+      "collects": null,
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    }
+  ],
+  "vikings_vengeance": [
+    {
+      "name": "Vikings Vengeance — Set the viking time",
+      "emoji": "🪓",
+      "type": "cycle",
+      "time": "00:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        1
+      ],
+      "date": null,
+      "message": "Viking starts tomorrow — what time do your hunts run?",
+      "enabled": true,
+      "leadOverride": 0,
+      "cycleWeeks": [
+        2,
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "vikings_vengeance",
+      "phaseKey": "time_prompt",
+      "audience": "leaders",
+      "notify": "prompt",
+      "collects": [
+        "viking_1_time",
+        "viking_2_time"
+      ],
+      "timeSource": null,
+      "timeOffset": null,
+      "timeConfirmed": true
+    },
+    {
+      "name": "Vikings Vengeance — Tuesday hunt",
+      "emoji": "🪓",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        2
+      ],
+      "date": null,
+      "message": "Reinforce your friends and be online for viking!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        2,
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "vikings_vengeance",
+      "phaseKey": "hunt_1",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "viking_1_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    },
+    {
+      "name": "Vikings Vengeance — Thursday hunt",
+      "emoji": "🪓",
+      "type": "cycle",
+      "time": "12:00",
+      "lead": null,
+      "intervalHours": null,
+      "days": [
+        4
+      ],
+      "date": null,
+      "message": "Reinforce your friends and be online for viking!",
+      "enabled": false,
+      "leadOverride": null,
+      "cycleWeeks": [
+        2,
+        4
+      ],
+      "repeatDays": null,
+      "presetKey": "vikings_vengeance",
+      "phaseKey": "hunt_2",
+      "audience": null,
+      "notify": "reminder",
+      "collects": null,
+      "timeSource": "viking_2_time",
+      "timeOffset": null,
+      "timeConfirmed": false
+    }
+  ]
+}

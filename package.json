@@ -10,7 +10,9 @@
         "start": "node src/index.js",
         "dev": "node --watch src/index.js",
         "db:import": "node scripts/import-json.js",
+        "catalog:build": "node scripts/build-catalog.js",
         "commands:deploy": "node scripts/deploy-commands.js",
+        "commands:clear": "node scripts/deploy-commands.js --clear-guild",
         "lint": "eslint .",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
@@ -31,6 +33,7 @@
         "eslint": "^10.10.0",
         "eslint-config-prettier": "^10.1.8",
         "globals": "^17.12.0",
+        "js-yaml": "^5.4.2",
         "prettier": "^3.9.6"
     },
     "allowScripts": {

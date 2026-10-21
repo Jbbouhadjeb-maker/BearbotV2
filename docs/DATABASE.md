@@ -125,8 +125,8 @@ sqlite3 data/bearbot.db ".tables"
 ```
 
 ```
-accounts           gift_codes         meta               schema_migrations
-events             guilds             redeem_attempts
+accounts           gift_codes         redeem_attempts    schema_migrations
+events             guilds             reminder_fires     meta
 ```
 
 The schema lives in [src/storage/migrations/](../src/storage/migrations/), applied in filename order and recorded in `schema_migrations`. Each table is written by one repository in [src/storage/repos/](../src/storage/repos/); the sections below name it, so you can trace any value back to the code that wrote it.
@@ -144,6 +144,10 @@ One row per Discord server. Written by [repos/guilds.js](../src/storage/repos/gu
 | `mention_role_id` | Role to ping, or `NULL` for `@everyone` |
 | `start_date` | Anchor date (`YYYY-MM-DD`) for `interval` events |
 | `cycle_anchor_date` | The Monday week 1 of the game's four-week rotation began. Always a Monday — `cycle` events are placed by counting whole weeks from it. `NULL` means cycle events cannot be placed and never fire |
+| `leader_role_id`, `leader_channel_id` | Where phases with `audience = 'leaders'` go. Both optional: with neither set, leader items ride along in the member digest, marked, so nothing goes silent. A private channel is fine as long as the bot has **View Channel**, **Send Messages** and **Embed Links** there — `/config` marks the field ⚠️ if not |
+| `default_lead` | Minutes before an event that reminders go out, for every event that has not set its own `lead_override` |
+| `digest_times` | JSON array of `"HH:MM"` UTC for the daily summary, or `NULL` for the built-in `01:00`, `08:00`, `14:00`. A summary with nothing to say sends nothing; once today is finished it carries **tomorrow** instead. **Only one a day carries a mention** — the last one landing before the day's first event — because three pings a day is how a channel gets muted |
+| `digest_enabled` | `0` turns the daily summary off entirely; timed reminders are unaffected |
 | `panel_channel_id`, `panel_message_id` | The live `/config` panel message, so it keeps updating after a restart |
 | `created_at`, `updated_at` | ISO-8601 UTC timestamps |
 
@@ -165,6 +169,12 @@ The name is filled in whenever the bot sees the server — at startup, on joinin
 
 > **Who added the bot?** That isn't stored, and it can't be without granting the bot the **View Audit Log** permission — a bot can only learn it by reading the server's audit log. If you need it, look in Discord under **Server Settings → Audit Log**, filtering for the bot. Note that Discord keeps audit entries for about 45 days.
 
+> **A row outlives the bot's membership, on purpose.** Removing the bot cancels its live jobs and leaves the row alone, so a re-add restores the channel, the rotation anchor and every time — which is what you want, because a kick is usually accidental or done to fix permissions. Nothing ever deletes a guild row; an admin who genuinely wants to start over uses `/config` → **⚠️ Reset server**.
+>
+> The cost of keeping one is about **5.6 KB** — a `guilds` row plus ~23 `events` rows — so there is no reason to prune. What *did* cost something was scheduling them: startup used to arm every stored server, so a server the bot had been kicked from raised an ops alert on every fire, forever. Startup now skips any guild the client is not a member of, and says how many it skipped.
+>
+> So `SELECT COUNT(*) FROM guilds` counts servers the bot has *ever* been in, not servers it is in now. Ask Discord for the second number.
+
 ### `events`
 
 The reminder events of each server, in the order the `/config` panel shows them.
@@ -176,13 +186,25 @@ The reminder events of each server, in the order the `/config` panel shows them.
 | `name`, `emoji` | As shown in the panel and in reminders |
 | `type` | `daily`, `weekly`, `interval`, `cycle` or `once` — no other value is accepted. A `cycle` event runs only in certain weeks of the game's 4-week rotation, and needs the guild's `cycle_anchor_date` set before it can be placed at all |
 | `time` | `HH:MM` **in UTC** — the time the event fires, no conversion involved |
-| `lead` | Minutes to remind *before* `time` |
+| `lead` | **Superseded by `lead_override`** — kept only because dropping a column needs a table rebuild, which is not worth running against a live database for this. Nothing reads it |
 | `interval_hours` | Spacing for `interval` events (e.g. 48) |
 | `days` | JSON array of weekdays for `weekly` and `cycle`, e.g. `[1,4]`. `0` is Sunday |
 | `date` | The single date of a `once` event |
 | `cycle_weeks` | JSON array of rotation weeks a `cycle` event runs in, e.g. `[1,3]` for Swordland. `NULL` for every other type |
 | `repeat_days` | Cover this many consecutive days from each occurrence, **counting the first** — `5` is a Mon–Fri phase, not Mon plus five more. `NULL` or `1` is a single day |
 | `anchor_date` | Per-event start date for an `interval` event. `NULL` falls back to the guild's `start_date`, which is why existing events were unaffected by the column being added |
+| `preset_key` | Which [catalog](events-catalog.yaml) entry this row came from. `NULL` for a hand-built event |
+| `phase_key` | Which phase within that entry — `vote`, `registration`, `battle_legion_1` … |
+| `group_id` | Ties one catalog event's rows together. Swordland is four rows sharing one `group_id`, shown in the panel as a single event. A hand-built event has `NULL` and is a group of one |
+| `audience` | `leaders` routes to the officer role and channel; `NULL` means everyone |
+| `time_source` | The per-occurrence input supplying this phase's time, e.g. `legion_1_time` |
+| `collects` | For a `notify = 'prompt'` phase: the input keys its form asks for, as a JSON array |
+| `time_set_by` | Who last answered that form, so a wrong time has an author |
+| `time_offset` | Minutes added to the time `time_source` supplies, for a phase running a fixed distance from another — Sanctuary's reward window opens 30 minutes after the battle. Applied once when the form is answered, so the stored `time` is the real instant |
+| `expected_count` | On a form whose times are a LIST: how many this occurrence is asking for. Sanctuary can hold up to eight battles a day and how many depends on registration, so eight rows exist and the count says which are in play. `NULL` means nobody has said yet, which is not zero — and it is what lets "waiting on a time" tell a week that owes three answers from one that owes eight. It cannot ride on `enabled`: a row enabled with no confirmed time fires at the placeholder hour |
+| `time_confirmed` | `0` while nobody has said what time this runs. A seeded MOMENT starts at `0` and **disabled**; giving it a time sets both to on. A window is always `1` — there is no hour to confirm |
+| `notify` | `reminder` (a MOMENT — its own message, N minutes before), `digest` (a WINDOW — named in the daily summary) or `prompt` (a FORM posted to the officers). See below |
+| `lead_override` | Minutes before the event, for this event only. `NULL` means **follow `guilds.default_lead`**, so changing that setting moves this event too |
 | `message` | Custom reminder text, or `NULL` for the default |
 | `enabled` | `1` or `0`. Disabled events are kept but never scheduled |
 | `position` | Panel order, starting at 0 |
@@ -203,7 +225,69 @@ sqlite3 -box -header data/bearbot.db \
 └─────────────────────┴──────────┴────────────────┴──────────┴───────┴──────┴──────┴─────────┘
 ```
 
+> **Seeded events are silent until timed.** A server the bot newly joins gets the nine standard events straight away — 33 rows across 9 `group_id`s. The phases the game itself times are live, the windows are live but only ever appear in the digest, and every moment whose time nobody has given arrives `enabled = 0, time_confirmed = 0`. Sanctuary alone carries eight battle rows, because the game allows up to eight in a day and which of them a week uses is an answer rather than a catalog fact. To see what a server is still waiting on:
+>
+> ```bash
+> sqlite3 -box -header data/bearbot.db \
+>   "SELECT name, time, enabled FROM events WHERE time_confirmed = 0 ORDER BY guild_id, position;"
+> ```
+>
+> The `time` shown on those rows is the catalog's suggestion, not a schedule. Nothing is sent from them.
+
+> **Moments and windows.** An event's phases are not all the same kind of thing, and `notify` is what separates them:
+>
+> - **`reminder`** — a *moment*: "be online at 20:00". It has a time, and gets its own message `lead` minutes before.
+> - **`digest`** — a *window*: "vote sometime in the next two days". There is no hour to send it at, so it is named in the daily summary with its `message` as the instruction, and never fires on its own. `firesInRange` returns nothing for it however enabled it is.
+> - **`prompt`** — a *question*. At 00:00 on its day it posts a form to the officer channel for times only a leader knows, and only then: which hour the alliance voted the legions into, when the Sanctuary rally is.
+>
+> Of the 21 seeded rows, 12 are moments and 9 are windows. Only **three** moments are times an alliance supplies at setup — the two Bear Trap runs and Viking. Four are fixed by the game, and five are decided afresh each time round: the four legion battles and the Sanctuary rally.
+>
+> ```bash
+> sqlite3 -box -header data/bearbot.db \
+>   "SELECT name, notify, time, enabled, time_confirmed FROM events WHERE guild_id = '<id>' ORDER BY position;"
+> ```
+
+> **Where a per-occurrence answer lives, and why there is no table for it.** A form's answer is written straight onto the phase it times — `time`, `time_confirmed`, `enabled`, `time_set_by` — and the form **resets those rows when it fires again**. That reset is what stops last cycle's hour firing this cycle, and it is load-bearing: if it ever failed, week 3 would announce a battle at the time week 1 happened to use.
+>
+> The alternative, a table of answers keyed by occurrence, would mean the scheduler consulting a store to find out when something is. Keeping the time on the row leaves [domain/schedule.js](../src/domain/schedule.js) a pure function of the config it is handed, which every scheduling test depends on.
+>
+> ```bash
+> sqlite3 -box -header data/bearbot.db \
+>   "SELECT name, time, time_set_by FROM events WHERE time_source IS NOT NULL AND guild_id = '<id>';"
+> ```
+
 > **Why `repeat_days` isn't just more weekdays.** For a weekly event the two are the same, and picking the days is clearer. It earns its place on `cycle` events, because the run is counted from the **base** day and carries on into the next rotation week if it reaches one. A Saturday base in week 1 with `repeat_days: 3` fires Saturday and Sunday of week 1 *and Monday of week 2*. Listing `[6,0,1]` in `days` instead would drop that Monday, since the Monday would be tested against week 2 and excluded. The rule lives in [`firesOnDay`](../src/domain/schedule.js).
+
+### `reminder_fires`
+
+What the scheduler has already handled, so a restart cannot repeat it. Written by [repos/reminderFires.js](../src/storage/repos/reminderFires.js).
+
+| Column | Meaning |
+|---|---|
+| `event_id` | the event, or `digest:everyone` / `digest:leaders` for a daily summary |
+| `fire_at` | the instant the reminder was **due**, never when it was sent |
+| `status` | `sent`, `missed`, `failed` or `skipped` — below |
+| `recorded_at` | when the row was written |
+
+**The primary key `(event_id, fire_at)` *is* the idempotency guarantee.** One row per event per scheduled instant, so the first caller wins and everyone else stands down. It is what stops a restart loop spamming a channel — the most visible failure this bot could have.
+
+| `status` | Means |
+|---|---|
+| `sent` | delivered to the channel |
+| `missed` | came due while the bot was down. Reported once, never re-sent |
+| `failed` | attempted, and the send was rejected — a deleted channel, a revoked permission |
+| `skipped` | nothing to say. A daily summary on a day with no events |
+
+> **The row is written *before* the send, so the status is corrected afterwards.** Claiming first is what stops a crash mid-batch repeating a ping, which means the row exists before anyone knows how it went; `setStatus` records the outcome once it does. Before migration 010 there were only two statuses, so a send that threw and a deliberately quiet summary were both left as `sent` — the table recorded deliveries nobody received.
+
+> **A corrected status never releases the claim.** `failed` and `skipped` rows still hold their key, so nothing is retried — the same rule as `missed`: a reminder that arrives late lies about its timing, and that is worse than none. If you are ever tempted to "fix" a failure by claiming *after* the send instead, that trades a false record for a repeated ping in a channel.
+
+```bash
+sqlite3 -box -header data/bearbot.db \
+  "SELECT event_id, fire_at, status FROM reminder_fires ORDER BY fire_at DESC LIMIT 10;"
+```
+
+Rows older than 30 days are pruned at startup; nothing that old could be re-sent anyway, because the scheduler only ever looks back hours.
 
 ### `accounts`
 
@@ -420,7 +504,11 @@ node -e 'console.log(Object.keys(require("./data/giftcodes.json")).length)'
 
 ### Slash commands were registered
 
-`commands_hash:global` (or `commands_hash:guild:<id>` when `DEV_GUILD_ID` is set) exists once the bot has registered its commands. On the next start the hash matches and the bot skips the call — the log says `Slash commands unchanged`. To force a re-register: `npm run commands:deploy`.
+`commands_hash:global` (or `commands_hash:guild:<id>` when `DEV_GUILD_ID` is set) exists once the bot has registered its commands.
+
+A matching hash is **not** enough to skip: it records what the bot last sent, and Discord's copy can change without it — removing the bot from a guild drops that guild's commands. So on each start the bot also asks Discord which commands it actually holds and compares the names, re-registering when they differ (`Discord's command set for … has drifted from ours`). When both agree the log says `Slash commands unchanged` and nothing is sent.
+
+To force a re-register: `npm run commands:deploy`. To remove a guild's own commands so it falls back to the global set — needed once for any server that was used as a `DEV_GUILD_ID`, because guild commands shadow global ones of the same name — `npm run commands:clear -- <guildId>`, which also deletes that guild's hash key.
 
 ### Migrations are applied
 
@@ -571,6 +659,10 @@ const { createGuildsRepo } = require("./src/storage/repos/guilds");
 ---
 
 ## 11. Starting over
+
+**For one server, do not come here — use `/config` → ⚠️ Reset server.** It clears that guild's channels, roles, rotation anchor, start date and every time, then reseeds the standard events dormant and walks the admin through setup again. Registered accounts and gift codes are untouched. The rest of this section is for throwing away *everything*, across every server.
+
+> A server's setup deliberately survives the bot being removed and re-added, so "remove and re-invite" is not a reset. See [the guilds section](#guilds).
 
 To throw the data away and rebuild from the JSON files:
 

@@ -1,7 +1,10 @@
 // Tracks the live /config panel message per guild so it can be refreshed in place
 // after edits made through ephemeral follow-ups. The message ids are also stored,
 // so the panel keeps updating after a restart.
-function createPanelRegistry({ render, client = null, repo = null }) {
+// `issuesFor` lets the registry mark a panel whose channels the bot cannot use,
+// without importing the checker itself — the same injection `render` already
+// uses, which keeps this module free of Discord specifics.
+function createPanelRegistry({ render, client = null, repo = null, issuesFor = () => [] }) {
     const panels = new Map();
 
     function set(guildId, message) {
@@ -31,14 +34,24 @@ function createPanelRegistry({ render, client = null, repo = null }) {
         const msg = panels.get(guildId) ?? (await rehydrate(guildId));
         if (!msg) return;
         try {
-            await msg.edit(render(config));
+            await msg.edit(render(config, new Date(), issuesFor(msg.guild, config)));
         } catch {
             panels.delete(guildId); // message gone/expired
             if (repo) await repo.setPanel(guildId, null, null);
         }
     }
 
-    return { set, refresh, rehydrate, has: guildId => panels.has(guildId) };
+    // Stop tracking this guild's panel, in memory and on disk.
+    //
+    // Both, because `refresh` reads the in-memory message first — clearing only the
+    // stored pointer would leave a live handle that keeps editing a panel describing
+    // a server that no longer exists.
+    async function forget(guildId) {
+        panels.delete(guildId);
+        if (repo) await repo.setPanel(guildId, null, null);
+    }
+
+    return { set, refresh, rehydrate, forget, has: guildId => panels.has(guildId) };
 }
 
 module.exports = { createPanelRegistry };
