@@ -1,6 +1,7 @@
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 
+const { effectiveLead } = require('../../src/domain/events');
 const { createGuildsRepo } = require('../../src/storage/repos/guilds');
 const { openTestDb } = require('../helpers/testDb');
 
@@ -61,7 +62,37 @@ describe('guilds repo', () => {
             ...config,
             name: null,
             cycleAnchorDate: null,
-            events: config.events.map(ev => ({ ...ev, cycleWeeks: null, repeatDays: null, anchorDate: null }))
+            leaderRole: null,
+            leaderChannelId: null,
+            // A server that has set none of these gets the defaults back, so
+            // callers never have to branch on "not configured".
+            defaultLead: 10,
+            digestTimes: ['01:00', '08:00', '14:00'],
+            digestEnabled: true,
+            // A hand-built event round-trips with the preset columns empty and
+            // its time taken as given — nobody types a time they do not mean.
+            events: config.events.map(ev => ({
+                ...ev,
+                cycleWeeks: null,
+                repeatDays: null,
+                anchorDate: null,
+                presetKey: null,
+                phaseKey: null,
+                groupId: null,
+                audience: null,
+                timeSource: null,
+                timeConfirmed: true,
+                // A hand-built event is a moment with a lead someone chose, so
+                // it keeps both rather than following the server default.
+                notify: 'reminder',
+                leadOverride: ev.lead,
+                collects: null,
+                timeSetBy: null,
+                timeOffset: null,
+                // Nobody has said how many times this occurrence is asking for,
+                // which is not the same as none.
+                expectedCount: null
+            }))
         });
         assert.deepEqual(await repo.listGuildIds(), ['g1']);
     });
@@ -176,5 +207,120 @@ describe('guilds repo', () => {
 
         await repo.setPanel('g1', null, null);
         assert.equal(await repo.getPanel('g1'), null);
+    });
+});
+
+// `resetConfig` clears a server by leaving keys OFF the object rather than nulling
+// them, relying on the repo's `??` defaults. That is what lets a reset need no
+// migration and no delete statement — so it is worth proving through real SQLite
+// rather than through the in-memory store, which keeps the object verbatim.
+describe('resetting a guild', () => {
+    const { resetConfig } = require('../../src/domain/setup');
+    const { expandSeedSet } = require('../../src/domain/catalog');
+
+    test('a config with the keys left off round-trips to nulls and defaults', async () => {
+        const repo = createRepo();
+        await repo.setName('g1', 'Bear Alliance'); // its own column, written only here
+        await repo.save('g1', {
+            channelId: 'c1',
+            mentionRole: 'r1',
+            leaderChannelId: 'lc1',
+            leaderRole: 'lr1',
+            startDate: '2026-06-28',
+            cycleAnchorDate: '2026-06-22',
+            defaultLead: 30,
+            digestTimes: ['09:00'],
+            events: expandSeedSet()
+        });
+
+        await repo.save('g1', resetConfig(await repo.load('g1')));
+        const after = await repo.load('g1');
+
+        assert.deepEqual(
+            [
+                after.channelId,
+                after.mentionRole,
+                after.leaderChannelId,
+                after.leaderRole,
+                after.startDate,
+                after.cycleAnchorDate
+            ],
+            [null, null, null, null, null, null]
+        );
+        assert.equal(after.defaultLead, 10, 'back to the default rather than the server’s old 30');
+        assert.deepEqual(after.digestTimes, ['01:00', '08:00', '14:00']);
+        // `save` does not write the name column at all — `setName` owns it — so the
+        // server keeps its name through a reset without anything arranging that.
+        assert.equal(after.name, 'Bear Alliance', 'what the server is called is not setup');
+        assert.equal(after.events.length, expandSeedSet().length);
+    });
+
+    test('the old event rows are gone, not added to', async () => {
+        const repo = createRepo();
+        await repo.save('g1', { channelId: 'c1', events: [...expandSeedSet(), ...expandSeedSet()] });
+        await repo.save('g1', resetConfig(await repo.load('g1')));
+
+        assert.equal((await repo.load('g1')).events.length, expandSeedSet().length);
+    });
+});
+
+describe('the reminder lead', () => {
+    const seeded = () => {
+        const { expandSeedSet } = require('../../src/domain/catalog');
+        return expandSeedSet();
+    };
+
+    // This only went wrong on the SECOND save: `lead` is NOT NULL, so a row that
+    // follows the default reads back as 0, and a naive `??` then stored that 0 as
+    // a deliberate choice — freezing the event onto whatever the default was.
+    test('following the server default survives repeated saves', async () => {
+        const repo = createRepo();
+        const config = { channelId: 'c1', defaultLead: 15, events: seeded() };
+        await repo.save('g1', config);
+
+        for (let i = 0; i < 3; i++) await repo.save('g1', await repo.load('g1'));
+
+        const bear = (await repo.load('g1')).events.find(ev => ev.phaseKey === 'bear_1');
+        assert.equal(bear.leadOverride, null, 'still following the default, not pinned to it');
+    });
+
+    test('changing the server default moves the events that follow it', async () => {
+        const repo = createRepo();
+        await repo.save('g1', { channelId: 'c1', defaultLead: 15, events: seeded() });
+
+        const config = await repo.load('g1');
+        config.defaultLead = 45;
+        await repo.save('g1', config);
+
+        const after = await repo.load('g1');
+        assert.equal(
+            effectiveLead(
+                after.events.find(ev => ev.phaseKey === 'bear_1'),
+                after
+            ),
+            45
+        );
+    });
+
+    test('and leaves alone the ones that do not', async () => {
+        const repo = createRepo();
+        await repo.save('g1', { channelId: 'c1', defaultLead: 15, events: seeded() });
+
+        const config = await repo.load('g1');
+        config.defaultLead = 45;
+        await repo.save('g1', config);
+
+        const after = await repo.load('g1');
+        const kvk = after.events.find(ev => ev.presetKey === 'kvk_castle_battle');
+        assert.equal(effectiveLead(kvk, after), 30, 'KvK shields up 30 minutes early whatever the server says');
+    });
+
+    test('an explicit 0 is a choice, not an absence', async () => {
+        const repo = createRepo();
+        const ev = { id: 'a', name: 'Now', emoji: '📌', type: 'daily', time: '12:00', days: [], leadOverride: 0 };
+        await repo.save('g1', { channelId: 'c1', defaultLead: 30, events: [ev] });
+
+        const after = await repo.load('g1');
+        assert.equal(effectiveLead(after.events[0], after), 0, 'on time, not 30 minutes before');
     });
 });

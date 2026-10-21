@@ -1,6 +1,9 @@
 const accounts = require('./handlers/accounts');
 const configEvents = require('./handlers/config/events');
-const configPanel = require('./handlers/config/panel');
+const { createPanelRoutes } = require('./handlers/config/panel');
+const configPrompts = require('./handlers/config/prompts');
+const { createResetRoutes } = require('./handlers/config/reset');
+const { createSetupRoutes } = require('./handlers/config/setup');
 const { createSettingsRoutes } = require('./handlers/config/settings');
 const giftcodes = require('./handlers/giftcodes');
 const { createHelpRoutes } = require('./handlers/help');
@@ -13,9 +16,12 @@ function createRoutes({ clock } = {}) {
         ...createTodayRoutes({ clock }),
         ...accounts.routes,
         ...giftcodes.routes,
-        ...configPanel.routes,
+        ...createPanelRoutes({ clock }),
         ...configEvents.routes,
-        ...createSettingsRoutes({ clock })
+        ...configPrompts.routes,
+        ...createSettingsRoutes({ clock }),
+        ...createSetupRoutes({ clock }),
+        ...createResetRoutes({ clock })
     ];
 
     // Built last and given the table itself: /help reads each command's declared

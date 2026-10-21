@@ -41,6 +41,9 @@ function createMemoryMeta(initial = {}) {
         set: async (key, value) => {
             values.set(key, value);
         },
+        remove: async key => {
+            values.delete(key);
+        },
         dump: () => Object.fromEntries(values)
     };
 }
@@ -99,7 +102,11 @@ function createFakeScheduler() {
         schedule: (guildId, config) => calls.push({ method: 'schedule', guildId, config: structuredClone(config) }),
         clear: guildId => calls.push({ method: 'clear', guildId }),
         clearAll: () => calls.push({ method: 'clearAll' }),
-        jobsFor: () => []
+        jobsFor: () => [],
+        catchUpPrompts: async guildId => {
+            calls.push({ method: 'catchUpPrompts', guildId });
+            return 0;
+        }
     };
 }
 
@@ -108,7 +115,8 @@ function createFakePanels() {
     return {
         calls,
         set: (guildId, message) => calls.push({ method: 'set', guildId, message }),
-        refresh: async (guildId, config) => calls.push({ method: 'refresh', guildId, config: structuredClone(config) })
+        refresh: async (guildId, config) => calls.push({ method: 'refresh', guildId, config: structuredClone(config) }),
+        forget: async guildId => calls.push({ method: 'forget', guildId })
     };
 }
 
@@ -145,11 +153,28 @@ function createFakeRedeemer(resultFor = () => ({ status: 'success', message: 'Re
     };
 }
 
+// A Discord client that records what would have been posted, for the handlers
+// that send to a channel rather than replying to an interaction.
+function createFakeClient() {
+    const sent = [];
+    return {
+        sent,
+        channels: {
+            fetch: async id => ({
+                id,
+                name: `chan-${id}`,
+                isTextBased: () => true,
+                send: async content => sent.push({ channelId: id, content })
+            })
+        }
+    };
+}
+
 function createTestContext({ guilds = {}, envVars = {}, ...overrides } = {}) {
     return {
         env: loadEnv({ DC_TOKEN: 'test-token', ...envVars }),
         logger: silentLogger,
-        client: null,
+        client: createFakeClient(),
         guildConfigs: createMemoryGuildConfigStore(guilds),
         meta: createMemoryMeta(),
         scheduler: createFakeScheduler(),
@@ -169,5 +194,6 @@ module.exports = {
     createFakePanels,
     createFakeGiftCodes,
     createFakeRedeemer,
+    createFakeClient,
     createTestContext
 };

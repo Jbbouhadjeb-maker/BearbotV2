@@ -9,6 +9,9 @@ function fakeInteraction({
     name,
     customId,
     guildId = 'guild-1',
+    // Only the handlers that check whether the bot can post read this; the rest
+    // run without one, as they did before it existed.
+    guild = null,
     userId = 'user-1',
     admin = false,
     options = {},
@@ -22,6 +25,7 @@ function fakeInteraction({
     const interaction = {
         type: kind,
         guildId,
+        guild,
         user: { id: userId, tag: `${userId}#0001` },
         commandName: kind === 'command' ? name : undefined,
         customId: kind === 'command' ? undefined : customId,
@@ -66,6 +70,19 @@ function fakeInteraction({
             interaction.deferred = true;
             calls.push({ method: 'deferReply', payload });
         },
+        async deferUpdate(payload) {
+            if (interaction.replied || interaction.deferred) throw new Error('Interaction already acknowledged');
+            interaction.deferred = true;
+            calls.push({ method: 'deferUpdate', payload });
+        },
+        // Mirrors discord.js, which throws InteractionNotReplied here. Without that
+        // rule a test would pass against a handler Discord rejects — which is the
+        // exact failure this fake exists to catch.
+        async editReply(payload) {
+            if (!interaction.replied && !interaction.deferred) throw new Error('Interaction has not been replied to');
+            interaction.replied = true;
+            calls.push({ method: 'editReply', payload });
+        },
         async followUp(payload) {
             calls.push({ method: 'followUp', payload });
         },
@@ -85,10 +102,31 @@ function onlyCall(interaction) {
     return interaction.calls[0];
 }
 
+// The one real response, whether or not the router deferred first. For a walk
+// through mixed steps, where whether a given step defers is not the point.
+function lastResponse(interaction) {
+    const responses = interaction.calls.filter(c => !c.method.startsWith('defer'));
+    if (responses.length !== 1) {
+        throw new Error(`Expected exactly 1 response, got ${responses.length}`);
+    }
+    return responses[0];
+}
+
+// The same, for a route that MUST have deferred: asserting the acknowledgement is
+// there rather than skipping past it is the point — it is what keeps the route
+// inside Discord's three-second limit.
+function finalCall(interaction) {
+    const first = interaction.calls[0];
+    if (!first?.method.startsWith('defer')) {
+        throw new Error(`Expected a deferral first, got ${first?.method ?? 'nothing'}`);
+    }
+    return lastResponse(interaction);
+}
+
 // discord.js builders → plain JSON; plain objects pass through.
 function toJSON(value) {
     if (Array.isArray(value)) return value.map(toJSON);
     return value && typeof value.toJSON === 'function' ? value.toJSON() : value;
 }
 
-module.exports = { fakeInteraction, onlyCall, toJSON };
+module.exports = { fakeInteraction, onlyCall, finalCall, lastResponse, toJSON };

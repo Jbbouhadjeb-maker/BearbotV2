@@ -8,7 +8,11 @@ const at = iso => new Date(iso);
 const iso = d => (d ? d.toISOString() : d);
 
 function ev(props) {
+    // `leadOverride` is the field the scheduler reads; `lead` is the pre-007
+    // column. Fixtures carry both so they look like a persisted row.
+    const lead = props?.leadOverride ?? props?.lead ?? 0;
     return {
+        leadOverride: lead,
         id: 'e',
         name: 'E',
         emoji: '📌',
@@ -117,6 +121,26 @@ describe('nextFireAfter — weekly', () => {
             at('2026-09-15T08:00Z')
         );
         assert.equal(iso(got), '2026-09-15T23:55:00.000Z', 'Tuesday night, for the Wednesday event');
+    });
+
+    // A fire that lands the day before its event day left the scan window a day
+    // short: standing exactly on one fire, the next qualifying event day sat one
+    // past the end of it, so nextFireAfter returned null and firesInRange stopped
+    // after a single fire — 1 over three months instead of 13. Sanctuary's 00:00
+    // registration reminders are exactly this shape.
+    test('a midnight-crossing lead keeps recurring, not just once', () => {
+        const wednesdayMidnight = ev({ type: 'weekly', days: [3], time: '00:00', lead: 15 });
+
+        assert.equal(
+            iso(nextFireAfter(wednesdayMidnight, UTC, at('2026-09-01T23:45Z'))),
+            '2026-09-08T23:45:00.000Z',
+            'standing exactly on a fire still finds the next one'
+        );
+        assert.equal(
+            firesInRange(wednesdayMidnight, UTC, at('2026-09-01T00:00Z'), at('2026-12-01T00:00Z')).length,
+            13,
+            'a weekly event fires weekly across three months'
+        );
     });
 
     test('a lead that does not cross midnight is unaffected', () => {

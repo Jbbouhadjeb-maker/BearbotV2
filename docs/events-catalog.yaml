@@ -40,6 +40,7 @@ events:
       name: Swordland Showdown
       emoji: ⚔️
       category: kingdom
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [1, 3]
@@ -52,14 +53,15 @@ events:
             type: time
             label: Legion 1 battle time
             scope: per_occurrence
-            prompt_at: registration
+            prompt_at: registration_prompt
           - key: legion_2_time
             type: time
             label: Legion 2 battle time
             scope: per_occurrence
-            prompt_at: registration
+            prompt_at: registration_prompt
       phases:
           - key: vote
+            notify: digest
             label: Voting
             day_offset: 0
             repeat_days: 2
@@ -67,20 +69,35 @@ events:
             time: { utc: '12:00', fixed: false }
             action: Cast your vote on the legion battle times!
           - key: registration
+            notify: digest
             label: Registration
             day_offset: 2
             repeat_days: 2
             audience: everyone
             time: { utc: '12:00', fixed: false }
             action: Submit your battle request to legion you will be available for.
-            note: Carries the prompt for the two legion battle times, which the vote decides.
+          - key: registration_prompt
+            notify: prompt
+            label: Set the legion times
+            day_offset: 2
+            audience: leaders
+            time: { utc: '00:00', fixed: true }
+            collects: [legion_1_time, legion_2_time]
+            action: Registration is open — submit your battle request for a legion.
+            note: >-
+                Posted to the officers at the start of registration day. Whatever
+                the leaders enter is announced to members straight away, so people
+                know which legion to register for, and both Sunday battles are
+                scheduled from it.
           - key: battle_legion_1
+            notify: reminder
             label: Battle — Legion 1
             day: sunday
             audience: everyone
             time_from: legion_1_time
             action: Be online for the Legion 1 battle, burn them all!
           - key: battle_legion_2
+            notify: reminder
             label: Battle — Legion 2
             day: sunday
             audience: everyone
@@ -93,6 +110,7 @@ events:
       name: Tri-Alliance Clash
       emoji: 🤝
       category: kingdom
+      tier: core
       type: special
       recurrence: cycle
       cycle_weeks: [3]
@@ -105,14 +123,15 @@ events:
             type: time
             label: Legion 1 battle time
             scope: per_occurrence
-            prompt_at: registration
+            prompt_at: registration_prompt
           - key: legion_2_time
             type: time
             label: Legion 2 battle time
             scope: per_occurrence
-            prompt_at: registration
+            prompt_at: registration_prompt
       phases:
           - key: vote
+            notify: digest
             label: Voting
             day_offset: 0
             repeat_days: 2
@@ -120,20 +139,31 @@ events:
             time: { utc: '12:00', fixed: false }
             action: Cast your vote on the legion battle times!
           - key: registration
+            notify: digest
             label: Registration
             day_offset: 2
             repeat_days: 2
             audience: everyone
             time: { utc: '12:00', fixed: false }
             action: Submit your battle request to a legion.
-            note: Carries the prompt for the two legion battle times, which the vote decides.
+          - key: registration_prompt
+            notify: prompt
+            label: Set the legion times
+            day_offset: 2
+            audience: leaders
+            time: { utc: '00:00', fixed: true }
+            collects: [legion_1_time, legion_2_time]
+            action: Registration is open — submit your battle request for a legion.
+            note: As Swordland, but the battles land on Saturday.
           - key: battle_legion_1
+            notify: reminder
             label: Battle — Legion 1
             day: saturday
             audience: everyone
             time_from: legion_1_time
             action: Be online for the Legion 1 battle! Kick them from buildings!
           - key: battle_legion_2
+            notify: reminder
             label: Battle — Legion 2
             day: saturday
             audience: everyone
@@ -146,6 +176,7 @@ events:
       name: Bear Trap
       emoji: 🐻
       category: alliance
+      tier: core
       type: battle
       recurrence: interval
       interval_hours: 48
@@ -162,12 +193,14 @@ events:
             scope: setup
       phases:
           - key: bear_1
+            notify: reminder
             label: Bear Trap 1
             day_offset: 0
             audience: everyone
             time_from: bear_1_time
             action: Kick the bear peach hard!
           - key: bear_2
+            notify: reminder
             label: Bear Trap 2
             day_offset: 0
             audience: everyone
@@ -183,35 +216,92 @@ events:
       name: Sanctuary & Fortress
       emoji: 🏰
       category: alliance
+      tier: core
       type: special
       recurrence: weekly
       cycle_weeks: [1, 2, 3, 4]
-      start_day: tuesday
+      start_day: wednesday
       end_day: friday
       default_lead_minutes: 15
       description: Leaders register, members fight for the sanctuary, leaders hand out rewards.
+      inputs:
+          # A LIST, not a value: the alliance can hold several battles in a day,
+          # and how many depends on how many sanctuaries it registered for. The
+          # build expands this into `sanctuary_time_1` … `_8` and the battle phase
+          # into one row each, so the runtime still sees one input per phase.
+          #
+          # 8 is the cap in config/constants.js — where the group editor fills up
+          # and /today's day list still fits one embed field.
+          - key: sanctuary_time
+            type: time_list
+            max: 8
+            label: Battle
+            scope: per_occurrence
+            prompt_at: battle_time_prompt
       phases:
           - key: registration_1
+            notify: reminder
             label: Registration day 1
             day_offset: 0
             audience: leaders
+            time: { utc: '00:00', fixed: true }
             action: Register the alliance for sanctuary and fortress.
           - key: registration_2
+            notify: reminder
             label: Registration day 2
             day_offset: 1
             audience: leaders
+            time: { utc: '00:00', fixed: true }
             action: Confirm the registration.
-          - key: participation
+          - key: battle_time_prompt
+            notify: prompt
+            label: Set the battle time
+            day_offset: 1
+            audience: leaders
+            time: { utc: '00:00', fixed: true }
+            collects: [sanctuary_time]
+            action: Sanctuary battle is today — join the rally!
+            note: >-
+                Asked the DAY BEFORE the battle, not on it. The rally time is
+                decided week to week, and asking on the day leaves no margin —
+                the first summary of the battle day goes out at 01:00 and must
+                already know the time. Members are told as soon as it is set.
+          - key: battle
+            notify: reminder
             label: Sanctuary battle
             day_offset: 2
             audience: everyone
+            time_from: sanctuary_time
             action: Join the rally for sanctuary battle!
           - key: rewards
+            notify: reminder
             label: Reward distribution
-            day_offset: 3
+            day_offset: 2
             audience: leaders
-            action: Distribute the rewards.
-      notes: Confirmed Tuesday→Friday — four days, one phase each.
+            time_after_last: sanctuary_time
+            time_offset_minutes: 30
+            duration_days: 1
+            action: Rewards are open — distribute them.
+            note: >-
+                ONE message, after the last battle of the day, listing how long is
+                left on each. A reminder per battle would be up to eight officer
+                pings on a Friday; this is one, and it is the only one that can
+                state every window at once.
+
+                Each window runs `duration_days` from its own battle, so with
+                battles at 13:00, 14:00 and 17:00 the message goes out at 17:30 and
+                reads 19½, 20½ and 23½ hours left. Both the hour and the wording
+                are worked out when leaders answer the form, not at send time —
+                the same rule the legion times follow, so the scheduler never has
+                to consult one event to find out about another.
+      notes: >-
+          Wednesday→Friday: registration Wednesday and Thursday, the battle
+          Friday. The battle is a real rally at a real time, decided week to week
+          like the Swordland legion times, so leaders are asked on Thursday — a
+          day ahead, so the battle morning's summary already knows it.
+          Reward distribution opens 30 minutes after the battle and stays open
+          24 hours, so it is timed from the same answer rather than given an hour
+          of its own.
       source: user + kingshot.net calendar
       confidence: confirmed
 
@@ -219,6 +309,7 @@ events:
       name: King's Castle
       emoji: 👑
       category: server
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [2]
@@ -228,6 +319,7 @@ events:
       description: Castle battle inside your own server.
       phases:
           - key: battle
+            notify: reminder
             label: Castle battle
             day_offset: 0
             audience: everyone
@@ -244,6 +336,7 @@ events:
       name: KvK Battle Phase
       emoji: 🔥
       category: kingdom
+      tier: core
       type: special
       recurrence: cycle
       cycle_weeks: [4]
@@ -253,6 +346,7 @@ events:
       description: The KvK fighting window.
       phases:
           - key: battle_window
+            notify: reminder
             label: Battle phase opens
             day_offset: 0
             audience: everyone
@@ -260,6 +354,7 @@ events:
             end_time_utc: '22:00'
             action: KvK battle phase is here! Shield up before 10 UTC or whenever you are away!
           - key: triage
+            notify: reminder
             label: Field triage
             day_offset: 0
             duration_days: 2
@@ -277,6 +372,7 @@ events:
       name: KvK Castle Battle
       emoji: 🏰
       category: kingdom
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [4]
@@ -286,6 +382,7 @@ events:
       description: Castle battle against the matched kingdom, inside the KvK window.
       phases:
           - key: battle
+            notify: reminder
             label: Castle battle
             day_offset: 0
             audience: everyone
@@ -300,29 +397,36 @@ events:
       name: Alliance Championship
       emoji: 🛡️
       category: alliance
+      tier: core
       type: competition
       recurrence: weekly
       cycle_weeks: [1, 2, 3, 4]
       start_day: monday
-      end_day: sunday
+      end_day: friday
       default_lead_minutes: 15
       description: Members register and compete for two days; leaders run it from there.
       phases:
           - key: registration
+            notify: digest
             label: Registration
             day_offset: 0
             repeat_days: 2
             audience: everyone
             action: Add/update your formation as instructed by your alliance leaders!
           - key: leader_operation
+            notify: digest
             label: Leader operation
             day_offset: 2
-            repeat_days: 5
+            repeat_days: 3
             audience: leaders
             action: Review and adjust the formation.
       notes: >-
-          Leaders act every day once registration closes, so days 3-7 are separate
-          daily reminders rather than one covering the rest of the week.
+          Monday to FRIDAY, not Sunday: registration Monday and Tuesday, then
+          leaders act each day Wednesday, Thursday and Friday.
+
+          It was `repeat_days: 5` and `end_day: sunday`, which put a leader
+          reminder in the summary on the Saturday and Sunday after the event had
+          finished — reported from a live server on a Friday.
       source: user
       confidence: confirmed
 
@@ -330,6 +434,7 @@ events:
       name: Vikings Vengeance
       emoji: 🪓
       category: alliance
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [2, 4]
@@ -338,20 +443,56 @@ events:
       default_lead_minutes: 10
       description: Viking hunts — the alliance sets the time.
       inputs:
-          - key: viking_time
+          - key: viking_1_time
             type: time
-            label: Viking time
+            label: Tuesday hunt time
+            scope: setup
+          - key: viking_2_time
+            type: time
+            label: Thursday hunt time
             scope: setup
       phases:
-          - key: hunt
-            label: Viking hunt
-            days: [tuesday, thursday]
+          - key: time_prompt
+            notify: prompt
+            label: Set the viking time
+            day: monday
+            audience: leaders
+            time: { utc: '00:00', fixed: true }
+            collects: [viking_1_time, viking_2_time]
+            action: Viking starts tomorrow — what time do your hunts run?
+            note: >-
+                Viking is the only rotation-week event whose time the alliance
+                picks rather than the game. Asking at setup meant a server joining
+                in week 1 or 3 was asked for an hour it would not use for a
+                fortnight, with nothing saying when. So it is asked on its own
+                week, like every other week-restricted event.
+
+                Unlike the vote-decided forms, this one asks ONCE: `viking_time` is
+                scope `setup`, so answering it sticks and the form stops posting.
+                Monday rather than the Sunday before, because a cycle phase is
+                filtered by rotation week and a Sunday form would land in the week
+                before and never fire.
+          - key: hunt_1
+            notify: reminder
+            label: Tuesday hunt
+            day: tuesday
             audience: everyone
-            time_from: viking_time
+            time_from: viking_1_time
+            action: Reinforce your friends and be online for viking!
+          - key: hunt_2
+            notify: reminder
+            label: Thursday hunt
+            day: thursday
+            audience: everyone
+            time_from: viking_2_time
             action: Reinforce your friends and be online for viking!
       notes: >-
           Tuesday and Thursday only — Wednesday is not active, despite the
           calendar showing the event as Tuesday→Thursday.
+
+          The two hunts run at DIFFERENT hours, so each has its own input and its
+          own phase, the way Bear Trap 1 and Bear Trap 2 do. One shared
+          `viking_time` fired both at the same time, which was wrong.
       source: user + kingshot.net calendar
       confidence: confirmed
 
@@ -365,6 +506,7 @@ events:
       name: Alliance Brawl
       emoji: 👊
       category: alliance
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [1]
@@ -377,6 +519,7 @@ events:
       name: Alliance Mobilization
       emoji: 📋
       category: alliance
+      tier: core
       type: competition
       recurrence: cycle
       cycle_weeks: [3]
@@ -388,7 +531,8 @@ events:
     - key: desert_trial
       name: Desert Trial / Champion's Way
       emoji: 🏜️
-      category: server
+      category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [1, 3]
@@ -401,6 +545,7 @@ events:
       name: Armament Competition 1
       emoji: ⚒️
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [1, 3]
@@ -413,6 +558,7 @@ events:
       name: Armament Competition 2
       emoji: ⚒️
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [1, 3]
@@ -425,6 +571,7 @@ events:
       name: Officer Project 1
       emoji: 🎖️
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [1, 3]
@@ -437,6 +584,7 @@ events:
       name: Officer Project 2
       emoji: 🎖️
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [1, 2, 3]
@@ -453,6 +601,7 @@ events:
       name: Fishing
       emoji: 🎣
       category: personal
+      tier: optional
       type: special
       recurrence: cycle
       cycle_weeks: [1]
@@ -465,6 +614,7 @@ events:
       name: Champagne Fair
       emoji: 🥂
       category: personal
+      tier: optional
       type: special
       recurrence: cycle
       cycle_weeks: [1]
@@ -477,6 +627,7 @@ events:
       name: All Out
       emoji: 💥
       category: server
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [2, 4]
@@ -489,6 +640,7 @@ events:
       name: Golden Glaives
       emoji: 🗡️
       category: server
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [2, 4]
@@ -501,6 +653,7 @@ events:
       name: Eternity's Reach
       emoji: 🌌
       category: server
+      tier: core
       type: battle
       recurrence: cycle
       cycle_weeks: [2, 4]
@@ -513,6 +666,7 @@ events:
       name: Defeat Beasts
       emoji: 🐗
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [2, 4]
@@ -525,6 +679,7 @@ events:
       name: Strongest Governor
       emoji: 🏆
       category: personal
+      tier: optional
       type: competition
       recurrence: cycle
       cycle_weeks: [2]
@@ -537,6 +692,7 @@ events:
       name: KvK Matchmaking
       emoji: 🔎
       category: kingdom
+      tier: core
       type: special
       recurrence: cycle
       cycle_weeks: [3]
@@ -549,6 +705,7 @@ events:
       name: KvK Prep Phase
       emoji: 🛠️
       category: kingdom
+      tier: core
       type: special
       recurrence: cycle
       cycle_weeks: [4]
@@ -561,6 +718,7 @@ events:
       name: Mystic Divination
       emoji: 🔮
       category: personal
+      tier: optional
       type: special
       recurrence: cycle
       cycle_weeks: [3]

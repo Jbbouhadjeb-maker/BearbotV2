@@ -37,6 +37,22 @@ events:
     #   emoji                One emoji for the menu and the reminder
     #   category             alliance | kingdom | server | personal   (optional,
     #                        used to group the picker if the list gets long)
+    #   tier                 core | optional — REQUIRED, and the field that
+    #                        decides whether a server gets this event without
+    #                        asking for it:
+    #                          core     — the alliance coordinates it and someone
+    #                                     missing it costs the group shared
+    #                                     rewards. Seeded into every server, but
+    #                                     dormant until the alliance gives it a
+    #                                     time. Normally alliance/kingdom/server
+    #                          optional — benefits one player, not the alliance.
+    #                                     Offered in the picker, never seeded.
+    #                                     Normally `personal`
+    #                        It usually follows `category`, but it is written out
+    #                        per event on purpose: seeding is a product decision,
+    #                        and a wrong category should not silently push an
+    #                        event into every server. Only `tier: core` AND
+    #                        `confidence: confirmed` entries are seeded.
     #   type                 battle | competition | special   (optional, mirrors
     #                        how the in-game calendar classifies it)
     #
@@ -64,21 +80,69 @@ events:
     # INPUTS — values the BOT ASKS FOR, because only the alliance knows them
     #
     #   key                  Referenced by a phase's `time_from`
-    #   type                 time
+    #   type                 time       — one answer
+    #                        time_list  — SEVERAL answers, how many decided per
+    #                                     occurrence. Needs `max`. The build expands
+    #                                     it into `<key>_1` … `<key>_max` and the
+    #                                     phase timed by it into one row each, so the
+    #                                     runtime still sees one input per phase.
+    #                                     Sanctuary uses it: the alliance can hold
+    #                                     several battles a day and how many depends
+    #                                     on registration. The form asks how many
+    #                                     before it asks when, and that count is
+    #                                     stored, because it is what says which rows
+    #                                     are NOT running this week — otherwise the
+    #                                     officer digest chases battles that are not
+    #                                     happening.
+    #   max                  `time_list` only: the ceiling. Capped at
+    #                        MAX_SANCTUARY_BATTLES in config/constants.js, which is
+    #                        where the group editor fills up and /today's day list
+    #                        stops fitting one embed field.
     #   label                What the prompt calls it
-    #   scope                setup          — asked once, when the event is added
-    #                                         (e.g. the two daily Bear times)
+    #   scope                setup          — asked once and remembered (e.g. the
+    #                                         two daily Bear times)
     #                        per_occurrence — asked again every cycle, for values
     #                                         that change (e.g. the legion times
     #                                         a vote decides)
     #   prompt_at            The phase whose reminder carries the prompt button.
     #                        `per_occurrence` only
     #
-    # PHASES — the moments within an event that deserve their own reminder.
-    # Omit entirely for a single-moment event.
+    #   WHO ASKS, AND WHEN. A `per_occurrence` input MUST have a `notify: prompt`
+    #   phase collecting it — a vote decides it, so there is nowhere else it could
+    #   come from. A `setup` input normally has none: the guided setup asks for it.
+    #
+    #   But a `setup` input MAY have one, and should when the event only runs in
+    #   some rotation weeks. Viking's does: asking at setup meant a server joining
+    #   in week 1 or 3 was asked for an hour it would not use for a fortnight. With
+    #   a form, it is asked on its own week like every other week-restricted event,
+    #   and setup skips it until the week comes round.
+    #
+    #   A form for a `setup` input behaves differently in two ways, both handled by
+    #   the scheduler rather than declared here: it does NOT clear the answer when
+    #   it fires, and it stops posting once answered. So it asks until it gets an
+    #   answer, then never again.
+    #
+    # PHASES — the parts of an event people need telling about.
+    # Omit entirely for a single-phase event.
     #
     #   key                  lower_snake_case, unique within the event
     #   label                Short name, e.g. "Registration"
+    #   notify               reminder | digest — REQUIRED. How this phase reaches
+    #                        people, and the difference is whether it has a time:
+    #                          reminder — a MOMENT. "Be online at 20:00." Gets its
+    #                                     own message N minutes before. Needs a
+    #                                     time: `time.fixed`, or `time_from`
+    #                          digest   — a WINDOW. "Vote sometime in these two
+    #                                     days." Named in the daily digest with
+    #                                     its `action` line, and never sent on its
+    #                                     own, because there is no hour to send it
+    #                                     at. Asking an admin to invent one just
+    #                                     produces a reminder pretending to be a
+    #                                     deadline
+    #                        It usually follows whether a time exists, but it is
+    #                        written per phase: a phase whose time nobody happened
+    #                        to record is still a moment, and deriving this would
+    #                        strand it in the digest for good.
     #   day_offset           Days after the event's start. The first day is 0.
     #                        Use this OR `day`/`days`, not both
     #   day                  A weekday the game pins this phase to, e.g. sunday
@@ -90,9 +154,10 @@ events:
     #                        phases, and not three days. On a cycle event the run
     #                        carries past the rotation boundary; see the events
     #                        table in docs/DATABASE.md for why that matters
-    #   duration_days        How long the phase LASTS. Informational only —
-    #                        it describes the event, it does not create reminders.
-    #                        `repeat_days` is what produces them
+    #   duration_days        How long the phase LASTS. It creates no reminders of
+    #                        its own — `repeat_days` is what produces them — but a
+    #                        `time_after_last` summary reads it to say how much of
+    #                        each window is left
     #   audience             everyone | leaders. Use `leaders` for officer-only
     #                        work, so members aren't pinged for it.
     #                        At runtime: `leaders` resolves to the guild's leaders
@@ -102,7 +167,19 @@ events:
     #   time                 { utc: "12:00", fixed: true | false } — see the
     #                        header. Omit when the alliance sets it
     #   end_time_utc         When a fixed window closes (optional)
-    #   time_from            Take the time from an `inputs` key instead
+    #   time_from            Take the time from an `inputs` key instead. Naming a
+    #                        `time_list` expands this phase into one row per entry
+    #   time_after_last      Names a `time_list`: fire after the LATEST of those
+    #                        answers rather than at one of them, and rewrite the
+    #                        wording each occurrence. Sanctuary's reward window is
+    #                        one message after the last battle, naming how long is
+    #                        left on each — a reminder per battle would be up to
+    #                        eight officer pings, and only a summary can state every
+    #                        window at once. Both the hour and the text are worked
+    #                        out when leaders answer, never at send time, and the row
+    #                        takes no lead: the figures are computed for the instant
+    #                        the window opens, so sending early would make them wrong
+    #   time_offset_minutes  Minutes after the resolved `time_from` / `time_after_last`
     #   action               What to actually do, shown in the reminder
     #   lead_minutes         Override the event's default (optional)
     # ─────────────────────────────────────────────────────────────────────────

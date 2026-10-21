@@ -16,10 +16,19 @@ const PERMISSIONS = {
 const DENIED_MESSAGE = '❌ You need the **Manage Server** permission to do this.';
 const ERROR_MESSAGE = '❌ Something went wrong. Please try again.';
 
+const DEFERRALS = {
+    // Acknowledges without touching the source message, which is what a route
+    // that will go on to EDIT that message needs.
+    update: i => i.deferUpdate()
+};
+
 function validateRoute(route) {
     if (!KINDS[route.kind]) throw new Error(`Route "${route.name}": unknown kind "${route.kind}"`);
     if (route.permission != null && !PERMISSIONS[route.permission]) {
         throw new Error(`Route "${route.name}": unknown permission "${route.permission}"`);
+    }
+    if (route.defer != null && !DEFERRALS[route.defer]) {
+        throw new Error(`Route "${route.name}": unknown defer "${route.defer}"`);
     }
     if (typeof route.handle !== 'function') throw new Error(`Route "${route.name}": handle must be a function`);
     const m = route.match;
@@ -45,7 +54,18 @@ async function replyEphemeral(interaction, content) {
 // Each route declares its own permission, so members can use member-facing flows
 // (e.g. finishing /redeem or /edit-account) while config actions stay admin-only.
 //
-// route = { name, kind, match, permission: null | 'ManageGuild', handle(interaction, ctx) }
+// `defer` is how a route escapes Discord's THREE-SECOND limit on a first response.
+// A route that saves config does Discord work of its own first — posting a missed
+// form, editing the panel, announcing to members — and the officer form, which does
+// up to four of those, blew the limit in production: Discord dropped the token and
+// the reply came back `10062 Unknown interaction`. Acknowledging first turns those
+// three seconds into fifteen minutes.
+//
+// Opt-in per route, because deferring changes which response methods are legal:
+// a deferred route must use editReply/followUp, never reply/update. Turning it on
+// everywhere would break every `interaction.reply` in the handlers at once.
+//
+// route = { name, kind, match, permission: null | 'ManageGuild', defer: null | 'update', handle(interaction, ctx) }
 function createRouter(routes, { logger }) {
     routes.forEach(validateRoute);
 
@@ -67,6 +87,7 @@ function createRouter(routes, { logger }) {
                 if (interaction.isRepliable()) await replyEphemeral(interaction, DENIED_MESSAGE);
                 return;
             }
+            if (target.defer) await DEFERRALS[target.defer](interaction);
             await target.handle(interaction, ctx);
         } catch (err) {
             logger.error(`❌ [${interaction.guildId}] interaction "${what}" (${target.name}) failed:`, err);

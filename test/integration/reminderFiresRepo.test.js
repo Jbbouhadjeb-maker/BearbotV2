@@ -59,4 +59,41 @@ describe('reminder fires repo', () => {
     test('only known statuses are accepted', async () => {
         await assert.rejects(() => repo().claim('e1', AT, 'maybe'), /CHECK constraint failed/);
     });
+
+    // The claim reserves the slot before the send, so it cannot know the outcome.
+    // setStatus is the correction afterwards.
+    describe('recording what became of a fire', () => {
+        test('overwrites the claimed status', async () => {
+            const fires = repo();
+            await fires.claim('e1', AT, 'sent');
+
+            assert.equal(await fires.setStatus('e1', AT, 'failed'), true);
+            assert.equal(await fires.statusOf('e1', AT), 'failed');
+        });
+
+        // The distinction the whole fix rests on: correcting the label must not
+        // release the claim, or a failure becomes a retry.
+        test('leaves the claim taken, so nothing is retried', async () => {
+            const fires = repo();
+            await fires.claim('e1', AT, 'sent');
+            await fires.setStatus('e1', AT, 'failed');
+
+            assert.equal(await fires.claim('e1', AT, 'sent'), false, 'still claimed');
+            assert.equal(await fires.count(), 1);
+        });
+
+        test('all four statuses are allowed, and nothing else is', async () => {
+            const fires = repo();
+            await fires.claim('e1', AT, 'sent');
+            for (const status of ['sent', 'missed', 'failed', 'skipped']) {
+                await fires.setStatus('e1', AT, status);
+                assert.equal(await fires.statusOf('e1', AT), status);
+            }
+            await assert.rejects(() => fires.setStatus('e1', AT, 'probably'), /CHECK constraint failed/);
+        });
+
+        test('says so when there is no such fire', async () => {
+            assert.equal(await repo().setStatus('nobody', AT, 'failed'), false);
+        });
+    });
 });
