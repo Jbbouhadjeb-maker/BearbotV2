@@ -419,7 +419,7 @@ function formatEventLine(ev) {
     if (ev.type === 'daily') sched = `daily ${ev.time}`;
     else if (ev.type === 'interval') {
         const anchor = ev.startDate ? ` (from ${String(ev.startDate).slice(0, 10)})` : '';
-        sched = `every ${ev.intervalHours || 48}h @ ${ev.time}${anchor}`;
+        sched = `every ${getIntervalHours(ev)}h @ ${ev.time}${anchor}`;
     } else if (ev.type === 'weekly') sched = `${(ev.days || []).map(d => DAY_SHORT[d]).join('/') || 'no days'} ${ev.time}`;
     else sched = `once ${ev.date || 'no date'} ${ev.time}`;
     const off = ev.enabled === false ? ' _(disabled)_' : '';
@@ -450,7 +450,7 @@ function getPanel(config, guildId) {
         list = lines.join('\n');
     }
 
-    const tz = config.timezone || DEFAULT_TZ;
+    const tz = guildTz(config);
     const embed = new EmbedBuilder()
         .setTitle("⚙️ Bot Configuration Panel")
         .setColor(0x5865F2)
@@ -552,7 +552,7 @@ function getEventEditPanel(ev, config = {}) {
     );
     rows.push(btns);
 
-    const tz = config.timezone || DEFAULT_TZ;
+    const tz = guildTz(config);
     let startLine = '';
     if (ev.type === 'interval') {
         if (ev.startDate) startLine = `\n📅 Start Date: **${String(ev.startDate).slice(0, 10)}** (${tz}, event override)`;
@@ -571,7 +571,7 @@ const START_DAY_OFFSETS = { today: 0, tomorrow: 1, day_after: 2 };
 
 // Ephemeral start-date picker shared by guild default and per-event interval anchors.
 function getStartDatePicker(ev, config) {
-    const tz = config.timezone || DEFAULT_TZ;
+    const tz = guildTz(config);
     const prefix = ev ? `evt:${ev.id}:start_` : 'start_';
     const current = ev
         ? (ev.startDate ? `${String(ev.startDate).slice(0, 10)} (event override)` : (config.startDate ? `${String(config.startDate).slice(0, 10)} (server default)` : 'Not set'))
@@ -800,7 +800,7 @@ async function startGiftCodeScheduler() {
     giftCodeScanJob = schedule.scheduleJob(rule, async () => {
         try {
             log("🔎 Scanning for new Kingshot gift codes...");
-
+            
             // Scan both sources: Discord and Kingshot Website
             const newCodes = await giftCodeManager.scanSources([
                 kingshotWebsiteSource,
@@ -809,7 +809,7 @@ async function startGiftCodeScheduler() {
 
             if (newCodes.length > 0) {
                 log(`🎁 Found ${newCodes.length} new gift code(s)`);
-
+                
                 // Optionally send notification to configured channel
                 if (KINGSHOT_CONFIG.notificationChannelId) {
                     try {
@@ -824,7 +824,7 @@ async function startGiftCodeScheduler() {
                                         { name: 'Source', value: codeData.source, inline: true }
                                     )
                                     .setTimestamp();
-
+                                
                                 await channel.send({ embeds: [embed] });
                             }
                         }
@@ -877,7 +877,7 @@ client.on('interactionCreate', async interaction => {
     }
 
     // ===== KINGSHOT COMMANDS (accessible to all users) =====
-
+    
     // /register - Register a Kingshot account
     if (interaction.isChatInputCommand() && interaction.commandName === 'register') {
         const playerId = interaction.options.getString('player_id');
@@ -1005,7 +1005,7 @@ client.on('interactionCreate', async interaction => {
         const modal = new ModalBuilder()
             .setCustomId(`kingshot_edit_account:${accountId}`)
             .setTitle('Edit Account');
-
+        
         modal.addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -1211,13 +1211,13 @@ client.on('interactionCreate', async interaction => {
                     return interaction.showModal(nameTimeModal(`evt:${evId}:nametime`, ev));
                 }
                 if (action === 'setdate') {
-                    return interaction.showModal(dateInputModal(`evt:${evId}:setdate`, 'One-time Date', ev.date, config.timezone || DEFAULT_TZ));
+                    return interaction.showModal(dateInputModal(`evt:${evId}:setdate`, 'One-time Date', ev.date, guildTz(config)));
                 }
                 if (action === 'setstart') {
                     return interaction.update(getStartDatePicker(ev, config));
                 }
                 if (action === 'start_custom') {
-                    return interaction.showModal(dateInputModal(`evt:${evId}:start_custom`, 'Event Start Date', ev.startDate || config.startDate, config.timezone || DEFAULT_TZ));
+                    return interaction.showModal(dateInputModal(`evt:${evId}:start_custom`, 'Event Start Date', ev.startDate || config.startDate, guildTz(config)));
                 }
                 if (action === 'start_default') {
                     ev.startDate = null;
@@ -1230,7 +1230,7 @@ client.on('interactionCreate', async interaction => {
                 if (action.startsWith('start_')) {
                     const key = action.slice('start_'.length);
                     if (key in START_DAY_OFFSETS) {
-                        ev.startDate = tzDateString(START_DAY_OFFSETS[key], config.timezone || DEFAULT_TZ);
+                        ev.startDate = tzDateString(START_DAY_OFFSETS[key], guildTz(config));
                         persist();
                         return interaction.update(getEventEditPanel(ev, config));
                     }
@@ -1238,12 +1238,12 @@ client.on('interactionCreate', async interaction => {
                 }
                 if (action === 'toggle') {
                     ev.enabled = ev.enabled === false;
-                    await persist();
+                    persist();
                     return interaction.update(getEventEditPanel(ev, config));
                 }
                 if (action === 'delete') {
                     config.events = config.events.filter(e => e.id !== evId);
-                    await persist();
+                    persist();
                     return interaction.update({ content: `🗑️ Deleted **${ev.name}**.`, components: [] });
                 }
                 if (action === 'done') {
@@ -1257,13 +1257,13 @@ client.on('interactionCreate', async interaction => {
             }
 
             if (id === 'start_custom') {
-                return interaction.showModal(dateInputModal('start_custom_modal', 'Default Start Date', config.startDate, config.timezone || DEFAULT_TZ));
+                return interaction.showModal(dateInputModal('start_custom_modal', 'Default Start Date', config.startDate, guildTz(config)));
             }
 
             if (id.startsWith('start_')) {
                 const key = id.slice('start_'.length);
                 if (key in START_DAY_OFFSETS) {
-                    const tz = config.timezone || DEFAULT_TZ;
+                    const tz = guildTz(config);
                     const startDate = tzDateString(START_DAY_OFFSETS[key], tz);
                     config.startDate = startDate;
                     persist();
@@ -1289,6 +1289,7 @@ client.on('interactionCreate', async interaction => {
                             new ButtonBuilder().setCustomId('role_reset').setLabel('Reset to @everyone').setEmoji('🌐').setStyle(ButtonStyle.Secondary)
                         )
                     ],
+                    allowedMentions: { parse: [] },
                     flags: MessageFlags.Ephemeral
                 });
             }
@@ -1296,7 +1297,7 @@ client.on('interactionCreate', async interaction => {
             if (id === 'role_reset') {
                 config.mentionRole = null;
                 persist();
-                return interaction.update({ content: "✅ Role reset to @everyone", components: [] });
+                return interaction.update({ content: "✅ Role reset to @everyone", components: [], allowedMentions: { parse: [] } });
             }
         }
 
@@ -1371,7 +1372,7 @@ client.on('interactionCreate', async interaction => {
                 const ev = findEvent(config, interaction.values[0]);
                 if (!ev) return interaction.update({ content: '⚠️ That event no longer exists.', components: [] });
                 config.events = config.events.filter(e => e.id !== ev.id);
-                await persist();
+                persist();
                 return interaction.update({ content: `🗑️ Removed **${ev.name}**.`, components: [] });
             }
 
@@ -1386,7 +1387,7 @@ client.on('interactionCreate', async interaction => {
                 else if (field === 'days') ev.days = interaction.values.map(Number).sort((a, b) => a - b);
                 else if (field === 'interval') ev.intervalHours = Number(interaction.values[0]);
 
-                await persist();
+                persist();
                 return interaction.update(getEventEditPanel(ev, config));
             }
         }
@@ -1394,14 +1395,14 @@ client.on('interactionCreate', async interaction => {
         // ----- Channel / Role pickers -----
         if (interaction.isChannelSelectMenu()) {
             config.channelId = interaction.values[0];
-            await persist();
+            persist();
             return interaction.update({ content: "✅ Channel set", components: [] });
         }
 
         if (interaction.isRoleSelectMenu()) {
             config.mentionRole = normalizeMentionRole(interaction.values[0], gid);
             persist();
-            return interaction.update({ content: `✅ Role set to ${getMention(config, gid)}`, components: [] });
+            return interaction.update({ content: `✅ Role set to ${getMention(config, gid)}`, components: [], allowedMentions: { parse: [] } });
         }
 
         // ----- Modal submits -----
@@ -1483,7 +1484,7 @@ client.on('interactionCreate', async interaction => {
                 if (!isValidCalendarDate(date)) {
                     return interaction.reply({ content: `❌ Invalid date \`${date}\`. Use \`YYYY-MM-DD\`.`, flags: MessageFlags.Ephemeral });
                 }
-                const tz = config.timezone || DEFAULT_TZ;
+                const tz = guildTz(config);
                 config.startDate = date;
                 persist();
                 return replyOrUpdate({ content: `✅ Default start date set: ${date} (${tz})`, components: [] });
@@ -1501,7 +1502,7 @@ client.on('interactionCreate', async interaction => {
                 }
                 const ev = newEvent({ name: name || 'New Event', time, message: message || null });
                 config.events.push(ev);
-                await persist();
+                persist();
                 return interaction.reply(getEventEditPanel(ev, config));
             }
 
@@ -1520,7 +1521,7 @@ client.on('interactionCreate', async interaction => {
                     ev.name = name || ev.name;
                     ev.time = time;
                     ev.message = message || null;
-                    await persist();
+                    persist();
                     return interaction.update(getEventEditPanel(ev, config));
                 }
 
@@ -1599,7 +1600,7 @@ client.once(Events.ClientReady, async () => {
     storage.ensureDataDir();
     discordGiftCodeSource = new DiscordGiftCodeSource(client, { channels: [] });
     kingshotWebsiteSource = new KingshotWebsiteSource();
-
+    
     // Initialize Puppeteer-based auto-redeemer
     try {
         await kingshotRedeemer.initialize();
@@ -1607,7 +1608,7 @@ client.once(Events.ClientReady, async () => {
     } catch (error) {
         log("⚠️  Kingshot auto-redeemer initialization failed:", error.message);
     }
-
+    
     startGiftCodeScheduler();
 });
 
@@ -1635,7 +1636,7 @@ client.on('warn', msg => log("⚠️  client warn:", msg));
 process.on('SIGINT', async () => {
     log("🛑 Shutting down...");
     stopGiftCodeScheduler();
-
+    
     // Shutdown Puppeteer browser
     try {
         await kingshotRedeemer.shutdown();
@@ -1643,7 +1644,7 @@ process.on('SIGINT', async () => {
     } catch (error) {
         log("⚠️  Error shutting down auto-redeemer:", error.message);
     }
-
+    
     client.destroy();
     process.exit(0);
 });
