@@ -235,11 +235,18 @@ function migrateGuildConfig(cfg) {
     return cfg;
 }
 
+// Discord's @everyone role has id === guildId; store null so mentions emit literal "@everyone".
+function normalizeMentionRole(roleId, guildId) {
+    return !roleId || (guildId && roleId === guildId) ? null : roleId;
+}
+
 function getGuildConfig(allConfig, guildId) {
     if (!allConfig[guildId] || typeof allConfig[guildId] !== "object") {
         allConfig[guildId] = { ...DEFAULT_CONFIG, events: [] };
     }
-    return migrateGuildConfig(allConfig[guildId]);
+    const cfg = migrateGuildConfig(allConfig[guildId]);
+    cfg.mentionRole = normalizeMentionRole(cfg.mentionRole, guildId);
+    return cfg;
 }
 
 // ===== JOBS =====
@@ -253,7 +260,7 @@ async function refreshPanel(guildId, config) {
     const msg = panels[guildId];
     if (!msg) return;
     try {
-        await msg.edit(getPanel(config));
+        await msg.edit(getPanel(config, guildId));
     } catch {
         delete panels[guildId]; // message gone/expired
     }
@@ -265,8 +272,9 @@ function clearJobs(guildId) {
     jobs[guildId] = [];
 }
 
-function getMention(config) {
-    return config.mentionRole ? `<@&${config.mentionRole}>` : "@everyone";
+function getMention(config, guildId) {
+    const roleId = normalizeMentionRole(config.mentionRole, guildId);
+    return roleId ? `<@&${roleId}>` : "@everyone";
 }
 
 function buildMessage(ev) {
@@ -295,7 +303,7 @@ function scheduleJobs(guildId, config) {
         client.channels.fetch(config.channelId)
             .then(c => {
                 log(`📤 [${guildId}] sending to #${c.name || config.channelId}: ${msg}`);
-                return c.send(`${getMention(config)} ${msg}`);
+                return c.send(`${getMention(config, guildId)} ${msg}`);
             })
             .catch(err => log(`❌ [${guildId}] failed to send message:`, err));
     };
@@ -419,7 +427,7 @@ function formatEventLine(ev) {
     return `${ev.emoji} **${ev.name}** — ${sched}, ${leadStr}${off}${custom}`;
 }
 
-function getPanel(config) {
+function getPanel(config, guildId) {
     const events = config.events || [];
     const header = `**Events (${events.length}/${MAX_EVENTS})**\n`;
     const maxListLen = 4096 - header.length - 40;
@@ -449,7 +457,7 @@ function getPanel(config) {
         .setDescription(`${header}${list}`)
         .addFields(
             { name: "📢 Channel", value: config.channelId ? `<#${config.channelId}>` : "Not set", inline: true },
-            { name: "🏷️ Role", value: config.mentionRole ? `<@&${config.mentionRole}>` : "@everyone", inline: true },
+            { name: "🏷️ Role", value: getMention(config, guildId), inline: true },
             { name: "🌐 Timezone", value: tz, inline: true },
             {
                 name: "📅 Default Start Date (interval fallback)",
@@ -1168,7 +1176,7 @@ client.on('interactionCreate', async interaction => {
 
         // ----- Slash command: open the panel -----
         if (interaction.isChatInputCommand() && interaction.commandName === 'config') {
-            await interaction.reply(getPanel(config));
+            await interaction.reply(getPanel(config, gid));
             panels[gid] = await interaction.fetchReply();
             return;
         }
@@ -1274,10 +1282,21 @@ client.on('interactionCreate', async interaction => {
 
             if (id === 'set_role') {
                 return interaction.reply({
-                    content: "Select role:",
-                    components: [new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId('role_select'))],
+                    content: `Select a role to mention (Current: ${getMention(config, gid)}):`,
+                    components: [
+                        new ActionRowBuilder().addComponents(new RoleSelectMenuBuilder().setCustomId('role_select')),
+                        new ActionRowBuilder().addComponents(
+                            new ButtonBuilder().setCustomId('role_reset').setLabel('Reset to @everyone').setEmoji('🌐').setStyle(ButtonStyle.Secondary)
+                        )
+                    ],
                     flags: MessageFlags.Ephemeral
                 });
+            }
+
+            if (id === 'role_reset') {
+                config.mentionRole = null;
+                persist();
+                return interaction.update({ content: "✅ Role reset to @everyone", components: [] });
             }
         }
 
@@ -1380,9 +1399,9 @@ client.on('interactionCreate', async interaction => {
         }
 
         if (interaction.isRoleSelectMenu()) {
-            config.mentionRole = interaction.values[0];
-            await persist();
-            return interaction.update({ content: "✅ Role set", components: [] });
+            config.mentionRole = normalizeMentionRole(interaction.values[0], gid);
+            persist();
+            return interaction.update({ content: `✅ Role set to ${getMention(config, gid)}`, components: [] });
         }
 
         // ----- Modal submits -----
