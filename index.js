@@ -104,6 +104,7 @@ function newEvent(props = {}) {
         intervalHours: 48,
         days: [],
         date: null,
+        startDate: null, // optional per-event YYYY-MM-DD anchor; falls back to guild config.startDate
         message: null, // optional custom text; falls back to the default reminder when blank
         enabled: true,
         ...props
@@ -143,7 +144,39 @@ function dateParts(dateLike, tz) {
         .reduce((a, x) => (a[x.type] = Number(x.value), a), {});
 }
 
-// Resolve the interval anchor day (UTC y/mo/d) from config.startDate.
+// Validate a strict calendar "YYYY-MM-DD" date string (rejects invalid days like Feb 30).
+function isValidCalendarDate(str) {
+    if (!DATE_REGEX.test(str)) return false;
+    const [y, mo, d] = str.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+
+// Resolve effective guild timezone, falling back to DEFAULT_TZ.
+function guildTz(config) {
+    return (config && config.timezone) || DEFAULT_TZ;
+}
+
+// Positive interval duration in hours, defaulting to 48 when unset or invalid.
+function getIntervalHours(ev) {
+    const hours = Number(ev.intervalHours);
+    return hours > 0 ? hours : 48;
+}
+
+// Advance an interval fire instant forward in exact stepMs increments past now.
+function nextIntervalStep(fromDate, stepMs) {
+    const jumps = Math.max(1, Math.floor((Date.now() - fromDate.getTime()) / stepMs) + 1);
+    return new Date(fromDate.getTime() + jumps * stepMs);
+}
+
+// Calendar date string ("YYYY-MM-DD") offset by N days in the given timezone.
+function tzDateString(offsetDays = 0, tz = DEFAULT_TZ) {
+    const p = dateParts(new Date(), tz);
+    return new Date(Date.UTC(p.year, p.month - 1, p.day + offsetDays))
+        .toISOString().slice(0, 10);
+}
+
+// Resolve the interval anchor day (UTC y/mo/d) from config.startDate or ev.startDate.
 // New format is a plain "YYYY-MM-DD" date; legacy ISO instants fall back to their UTC day.
 function startDateParts(startDate) {
     if (!startDate) return null;
@@ -151,7 +184,9 @@ function startDateParts(startDate) {
         const [year, month, day] = startDate.split('-').map(Number);
         return { year, month, day };
     }
-    return dateParts(startDate, 'UTC');
+    const parsed = new Date(startDate);
+    if (isNaN(parsed.getTime())) return null;
+    return dateParts(parsed, 'UTC');
 }
 
 // Wall-clock (hour,minute) shifted back by `lead` minutes, wrapped into a single day.
@@ -315,28 +350,23 @@ function scheduleJobs(guildId, config) {
             }
 
         } else if (ev.type === 'interval') {
-            if (!config.startDate) {
+            const intervalHours = getIntervalHours(ev);
+            const stepMs = intervalHours * 60 * 60 * 1000;
+            let scheduledAt = nextIntervalFire(ev, config, new Date());
+            if (!scheduledAt) {
                 log(`⚠️  [${guildId}] skipping "${ev.name}" — interval needs a start date`);
                 continue;
             }
-            const intervalHours = Number(ev.intervalHours) || 48;
-            const stepMs = intervalHours * 60 * 60 * 1000;
-            const sp = startDateParts(config.startDate);
 
-            let next = zonedTimeToUtc(sp.year, sp.month - 1, sp.day, hour, minute, tz);
-            next = new Date(next.getTime() - lead * 60000); // reminder fires `lead` before
-            while (next <= new Date()) {
-                next = new Date(next.getTime() + stepMs);
-            }
-
-            const job = schedule.scheduleJob(next, function () {
+            const job = schedule.scheduleJob(scheduledAt, () => {
                 log(`🔔 [${guildId}] "${ev.name}" (interval) firing`);
                 send(buildMessage(ev));
-                job.reschedule(new Date(Date.now() + stepMs));
+                scheduledAt = nextIntervalStep(scheduledAt, stepMs);
+                job.reschedule(scheduledAt);
             });
             if (job) {
                 jobs[guildId].push({ ev, job });
-                log(`📅 [${guildId}] scheduled "${ev.name}" every ${intervalHours}h @ ${ev.time} ${tz} — next: ${next.toISOString()}`);
+                log(`📅 [${guildId}] scheduled "${ev.name}" every ${intervalHours}h @ ${ev.time} ${tz} (anchor ${ev.startDate || config.startDate}) — next: ${scheduledAt.toISOString()}`);
             }
 
         } else if (ev.type === 'once') {
@@ -379,8 +409,10 @@ function formatEventLine(ev) {
     const leadStr = lead > 0 ? `${lead}m before` : 'on time';
     let sched;
     if (ev.type === 'daily') sched = `daily ${ev.time}`;
-    else if (ev.type === 'interval') sched = `every ${ev.intervalHours || 48}h @ ${ev.time}`;
-    else if (ev.type === 'weekly') sched = `${(ev.days || []).map(d => DAY_SHORT[d]).join('/') || 'no days'} ${ev.time}`;
+    else if (ev.type === 'interval') {
+        const anchor = ev.startDate ? ` (from ${String(ev.startDate).slice(0, 10)})` : '';
+        sched = `every ${ev.intervalHours || 48}h @ ${ev.time}${anchor}`;
+    } else if (ev.type === 'weekly') sched = `${(ev.days || []).map(d => DAY_SHORT[d]).join('/') || 'no days'} ${ev.time}`;
     else sched = `once ${ev.date || 'no date'} ${ev.time}`;
     const off = ev.enabled === false ? ' _(disabled)_' : '';
     const custom = ev.message ? ' 💬' : '';
@@ -389,21 +421,39 @@ function formatEventLine(ev) {
 
 function getPanel(config) {
     const events = config.events || [];
-    const list = events.length
-        ? events.map(formatEventLine).join('\n')
-        : '_No events yet. Click **➕ Add Event** to create one._';
+    const header = `**Events (${events.length}/${MAX_EVENTS})**\n`;
+    const maxListLen = 4096 - header.length - 40;
+    let list;
+    if (!events.length) {
+        list = '_No events yet. Click **➕ Add Event** to create one._';
+    } else {
+        const lines = [];
+        let used = 0;
+        for (let i = 0; i < events.length; i++) {
+            const line = formatEventLine(events[i]);
+            const extra = (lines.length ? 1 : 0) + line.length;
+            if (used + extra > maxListLen) {
+                lines.push(`_…and ${events.length - i} more_`);
+                break;
+            }
+            lines.push(line);
+            used += extra;
+        }
+        list = lines.join('\n');
+    }
 
+    const tz = config.timezone || DEFAULT_TZ;
     const embed = new EmbedBuilder()
         .setTitle("⚙️ Bot Configuration Panel")
         .setColor(0x5865F2)
-        .setDescription(`**Events (${events.length}/${MAX_EVENTS})**\n${list}`)
+        .setDescription(`${header}${list}`)
         .addFields(
             { name: "📢 Channel", value: config.channelId ? `<#${config.channelId}>` : "Not set", inline: true },
             { name: "🏷️ Role", value: config.mentionRole ? `<@&${config.mentionRole}>` : "@everyone", inline: true },
-            { name: "🌐 Timezone", value: config.timezone || DEFAULT_TZ, inline: true },
+            { name: "🌐 Timezone", value: tz, inline: true },
             {
-                name: "📅 Start Date (interval anchor)",
-                value: config.startDate ? `${String(config.startDate).slice(0, 10)} (UTC)` : "Not set"
+                name: "📅 Default Start Date (interval fallback)",
+                value: config.startDate ? `${String(config.startDate).slice(0, 10)} (${tz})` : "Not set"
             }
         );
 
@@ -426,7 +476,7 @@ function getPanel(config) {
 
 // Ephemeral per-event editor (select menus + buttons). discord.js modals can only
 // hold text inputs, so all the choices live here as follow-up select menus.
-function getEventEditPanel(ev) {
+function getEventEditPanel(ev, config = {}) {
     const rows = [];
 
     rows.push(new ActionRowBuilder().addComponents(
@@ -482,6 +532,10 @@ function getEventEditPanel(ev) {
         btns.addComponents(
             new ButtonBuilder().setCustomId(`evt:${ev.id}:setdate`).setLabel('Set Date').setEmoji('📅').setStyle(ButtonStyle.Secondary)
         );
+    } else if (ev.type === 'interval') {
+        btns.addComponents(
+            new ButtonBuilder().setCustomId(`evt:${ev.id}:setstart`).setLabel('Start Date').setEmoji('📅').setStyle(ButtonStyle.Secondary)
+        );
     }
     btns.addComponents(
         new ButtonBuilder().setCustomId(`evt:${ev.id}:toggle`).setLabel(ev.enabled === false ? 'Enable' : 'Disable').setStyle(ButtonStyle.Secondary),
@@ -490,12 +544,70 @@ function getEventEditPanel(ev) {
     );
     rows.push(btns);
 
+    const tz = config.timezone || DEFAULT_TZ;
+    let startLine = '';
+    if (ev.type === 'interval') {
+        if (ev.startDate) startLine = `\n📅 Start Date: **${String(ev.startDate).slice(0, 10)}** (${tz}, event override)`;
+        else if (config.startDate) startLine = `\n📅 Start Date: ${String(config.startDate).slice(0, 10)} (${tz}, server default)`;
+        else startLine = `\n⚠️ No Start Date set — click **📅 Start Date** (or set a server default) so this interval can run.`;
+    }
     const customLine = ev.message ? `\n💬 Custom: ${ev.message}` : '';
     return {
-        content: `Editing **${ev.emoji} ${ev.name}**\n${formatEventLine(ev)}${customLine}`,
+        content: `Editing **${ev.emoji} ${ev.name}**\n${formatEventLine(ev)}${startLine}${customLine}`,
         components: rows,
         flags: MessageFlags.Ephemeral
     };
+}
+
+const START_DAY_OFFSETS = { today: 0, tomorrow: 1, day_after: 2 };
+
+// Ephemeral start-date picker shared by guild default and per-event interval anchors.
+function getStartDatePicker(ev, config) {
+    const tz = config.timezone || DEFAULT_TZ;
+    const prefix = ev ? `evt:${ev.id}:start_` : 'start_';
+    const current = ev
+        ? (ev.startDate ? `${String(ev.startDate).slice(0, 10)} (event override)` : (config.startDate ? `${String(config.startDate).slice(0, 10)} (server default)` : 'Not set'))
+        : (config.startDate ? String(config.startDate).slice(0, 10) : 'Not set');
+
+    const rows = [
+        new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`${prefix}today`).setLabel('Today').setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId(`${prefix}tomorrow`).setLabel('Tomorrow').setStyle(ButtonStyle.Primary),
+            new ButtonBuilder().setCustomId(`${prefix}day_after`).setLabel('Day After').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`${prefix}custom`).setLabel('Custom Date').setEmoji('🗓️').setStyle(ButtonStyle.Secondary)
+        )
+    ];
+
+    if (ev) {
+        rows.push(new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`evt:${ev.id}:start_default`).setLabel('Use Server Default').setStyle(ButtonStyle.Secondary),
+            new ButtonBuilder().setCustomId(`evt:${ev.id}:start_back`).setLabel('Back').setStyle(ButtonStyle.Primary)
+        ));
+    }
+
+    const heading = ev
+        ? `Choose start date for **${ev.emoji} ${ev.name}** (${tz}):\nCurrent: ${current}`
+        : `Choose default start date (interval anchor, ${tz}):\nCurrent: ${current}`;
+
+    return {
+        content: heading,
+        components: rows,
+        flags: MessageFlags.Ephemeral
+    };
+}
+
+// Modal for entering a YYYY-MM-DD calendar date.
+function dateInputModal(customId, title, currentValue, tz = DEFAULT_TZ) {
+    const modal = new ModalBuilder().setCustomId(customId).setTitle(title);
+    const input = new TextInputBuilder()
+        .setCustomId('date')
+        .setLabel(`Date (YYYY-MM-DD ${tz})`.slice(0, 45))
+        .setStyle(TextInputStyle.Short)
+        .setRequired(true)
+        .setPlaceholder(tzDateString(0, tz));
+    if (currentValue) input.setValue(String(currentValue).slice(0, 10));
+    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    return modal;
 }
 
 // Ephemeral select listing events (used by Edit / Remove).
@@ -541,6 +653,25 @@ function nameTimeModal(customId, ev) {
     return modal;
 }
 
+// Next reminder instant for an interval event strictly after `after`, or null if no anchor date is set.
+function nextIntervalFire(ev, config, after) {
+    const anchor = ev.startDate || config.startDate;
+    if (!anchor || !TIME_REGEX.test(ev.time)) return null;
+    const sp = startDateParts(anchor);
+    if (!sp) return null;
+
+    const tz = guildTz(config);
+    const [hour, minute] = ev.time.split(':').map(Number);
+    const lead = Number(ev.lead) || 0;
+    const step = getIntervalHours(ev) * 60 * 60 * 1000;
+
+    const baseMs = zonedTimeToUtc(sp.year, sp.month - 1, sp.day, hour, minute, tz).getTime() - lead * 60000;
+    const afterMs = after.getTime();
+    if (baseMs > afterMs) return new Date(baseMs);
+    const jumps = Math.floor((afterMs - baseMs) / step) + 1;
+    return new Date(baseMs + jumps * step);
+}
+
 // Next reminder instant strictly after `after`, or null if the event would not fire.
 // IMPORTANT: keep these rules in sync with scheduleJobs() — this expresses the same
 // schedule as explicit instants (instead of node-schedule rules) so /today can list fires.
@@ -560,12 +691,7 @@ function nextFireAfter(ev, config, after) {
     }
 
     if (ev.type === 'interval') {
-        if (!config.startDate) return null;
-        const sp = startDateParts(config.startDate);
-        const step = (Number(ev.intervalHours) || 48) * 60 * 60 * 1000;
-        let next = new Date(zonedTimeToUtc(sp.year, sp.month - 1, sp.day, hour, minute, tz).getTime() - lead * 60000);
-        while (next <= after) next = new Date(next.getTime() + step);
-        return next;
+        return nextIntervalFire(ev, config, after);
     }
 
     // daily / weekly: fire at the reminder time-of-day on qualifying UTC days.
@@ -666,7 +792,7 @@ async function startGiftCodeScheduler() {
     giftCodeScanJob = schedule.scheduleJob(rule, async () => {
         try {
             log("🔎 Scanning for new Kingshot gift codes...");
-            
+
             // Scan both sources: Discord and Kingshot Website
             const newCodes = await giftCodeManager.scanSources([
                 kingshotWebsiteSource,
@@ -675,7 +801,7 @@ async function startGiftCodeScheduler() {
 
             if (newCodes.length > 0) {
                 log(`🎁 Found ${newCodes.length} new gift code(s)`);
-                
+
                 // Optionally send notification to configured channel
                 if (KINGSHOT_CONFIG.notificationChannelId) {
                     try {
@@ -690,7 +816,7 @@ async function startGiftCodeScheduler() {
                                         { name: 'Source', value: codeData.source, inline: true }
                                     )
                                     .setTimestamp();
-                                
+
                                 await channel.send({ embeds: [embed] });
                             }
                         }
@@ -743,7 +869,7 @@ client.on('interactionCreate', async interaction => {
     }
 
     // ===== KINGSHOT COMMANDS (accessible to all users) =====
-    
+
     // /register - Register a Kingshot account
     if (interaction.isChatInputCommand() && interaction.commandName === 'register') {
         const playerId = interaction.options.getString('player_id');
@@ -871,7 +997,7 @@ client.on('interactionCreate', async interaction => {
         const modal = new ModalBuilder()
             .setCustomId(`kingshot_edit_account:${accountId}`)
             .setTitle('Edit Account');
-        
+
         modal.addComponents(
             new ActionRowBuilder().addComponents(
                 new TextInputBuilder()
@@ -1026,11 +1152,17 @@ client.on('interactionCreate', async interaction => {
     const gid = interaction.guildId;
 
     // Save + reschedule + refresh the main panel after a change.
-    const persist = async () => {
+    // refreshPanel is not awaited so a slow REST edit never delays the interaction response past 3s.
+    const persist = () => {
         saveGuildConfig(gid, config);
         scheduleJobs(gid, config);
-        await refreshPanel(gid, config);
+        refreshPanel(gid, config);
     };
+
+    const replyOrUpdate = (payload) =>
+        interaction.isFromMessage()
+            ? interaction.update(payload)
+            : interaction.reply({ flags: MessageFlags.Ephemeral, ...payload });
 
     try {
 
@@ -1071,17 +1203,35 @@ client.on('interactionCreate', async interaction => {
                     return interaction.showModal(nameTimeModal(`evt:${evId}:nametime`, ev));
                 }
                 if (action === 'setdate') {
-                    const modal = new ModalBuilder().setCustomId(`evt:${evId}:setdate`).setTitle('One-time Date');
-                    modal.addComponents(new ActionRowBuilder().addComponents(
-                        new TextInputBuilder().setCustomId('date').setLabel('Date (YYYY-MM-DD)').setStyle(TextInputStyle.Short)
-                            .setRequired(true).setPlaceholder('2026-07-01').setValue(ev.date || '')
-                    ));
-                    return interaction.showModal(modal);
+                    return interaction.showModal(dateInputModal(`evt:${evId}:setdate`, 'One-time Date', ev.date, config.timezone || DEFAULT_TZ));
+                }
+                if (action === 'setstart') {
+                    return interaction.update(getStartDatePicker(ev, config));
+                }
+                if (action === 'start_custom') {
+                    return interaction.showModal(dateInputModal(`evt:${evId}:start_custom`, 'Event Start Date', ev.startDate || config.startDate, config.timezone || DEFAULT_TZ));
+                }
+                if (action === 'start_default') {
+                    ev.startDate = null;
+                    persist();
+                    return interaction.update(getEventEditPanel(ev, config));
+                }
+                if (action === 'start_back') {
+                    return interaction.update(getEventEditPanel(ev, config));
+                }
+                if (action.startsWith('start_')) {
+                    const key = action.slice('start_'.length);
+                    if (key in START_DAY_OFFSETS) {
+                        ev.startDate = tzDateString(START_DAY_OFFSETS[key], config.timezone || DEFAULT_TZ);
+                        persist();
+                        return interaction.update(getEventEditPanel(ev, config));
+                    }
+                    return interaction.reply({ content: '⚠️ Unknown start date option.', flags: MessageFlags.Ephemeral });
                 }
                 if (action === 'toggle') {
                     ev.enabled = ev.enabled === false;
                     await persist();
-                    return interaction.update(getEventEditPanel(ev));
+                    return interaction.update(getEventEditPanel(ev, config));
                 }
                 if (action === 'delete') {
                     config.events = config.events.filter(e => e.id !== evId);
@@ -1095,34 +1245,23 @@ client.on('interactionCreate', async interaction => {
 
             // ----- Guild-wide settings -----
             if (id === 'set_start') {
-                return interaction.reply({
-                    content: "Choose start date (interval anchor):",
-                    components: [
-                        new ActionRowBuilder().addComponents(
-                            new ButtonBuilder().setCustomId('start_today').setLabel('Today').setStyle(ButtonStyle.Success),
-                            new ButtonBuilder().setCustomId('start_tomorrow').setLabel('Tomorrow').setStyle(ButtonStyle.Primary),
-                            new ButtonBuilder().setCustomId('start_day_after').setLabel('Day After').setStyle(ButtonStyle.Secondary)
-                        )
-                    ],
-                    flags: MessageFlags.Ephemeral
-                });
+                return interaction.reply(getStartDatePicker(null, config));
+            }
+
+            if (id === 'start_custom') {
+                return interaction.showModal(dateInputModal('start_custom_modal', 'Default Start Date', config.startDate, config.timezone || DEFAULT_TZ));
             }
 
             if (id.startsWith('start_')) {
-                let offset = 0;
-                if (id === 'start_tomorrow') offset = 1;
-                if (id === 'start_day_after') offset = 2;
-
-                const now = new Date();
-                // Store a plain UTC calendar date ("YYYY-MM-DD"), not an instant. Storing a
-                // timestamp made the panel render the day in the viewer's local zone, so a
-                // UTC+offset user saw "today" while the stored UTC day was the day before —
-                // pushing interval events off their cycle. A date-only value is unambiguous.
-                const startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset))
-                    .toISOString().slice(0, 10);
-                config.startDate = startDate;
-                await persist();
-                return interaction.update({ content: `✅ Start set: ${startDate} (UTC)`, components: [] });
+                const key = id.slice('start_'.length);
+                if (key in START_DAY_OFFSETS) {
+                    const tz = config.timezone || DEFAULT_TZ;
+                    const startDate = tzDateString(START_DAY_OFFSETS[key], tz);
+                    config.startDate = startDate;
+                    persist();
+                    return interaction.update({ content: `✅ Default start date set: ${startDate} (${tz})`, components: [] });
+                }
+                return interaction.reply({ content: '⚠️ Unknown start date option.', flags: MessageFlags.Ephemeral });
             }
 
             if (id === 'set_channel') {
@@ -1206,7 +1345,7 @@ client.on('interactionCreate', async interaction => {
             if (id === 'evt_edit_select') {
                 const ev = findEvent(config, interaction.values[0]);
                 if (!ev) return interaction.update({ content: '⚠️ That event no longer exists.', components: [] });
-                return interaction.update(getEventEditPanel(ev));
+                return interaction.update(getEventEditPanel(ev, config));
             }
 
             if (id === 'evt_remove_select') {
@@ -1229,7 +1368,7 @@ client.on('interactionCreate', async interaction => {
                 else if (field === 'interval') ev.intervalHours = Number(interaction.values[0]);
 
                 await persist();
-                return interaction.update(getEventEditPanel(ev));
+                return interaction.update(getEventEditPanel(ev, config));
             }
         }
 
@@ -1320,6 +1459,17 @@ client.on('interactionCreate', async interaction => {
                 return interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
             }
 
+            if (id === 'start_custom_modal') {
+                const date = interaction.fields.getTextInputValue('date').trim();
+                if (!isValidCalendarDate(date)) {
+                    return interaction.reply({ content: `❌ Invalid date \`${date}\`. Use \`YYYY-MM-DD\`.`, flags: MessageFlags.Ephemeral });
+                }
+                const tz = config.timezone || DEFAULT_TZ;
+                config.startDate = date;
+                persist();
+                return replyOrUpdate({ content: `✅ Default start date set: ${date} (${tz})`, components: [] });
+            }
+
             if (id === 'evt_addmodal') {
                 const name = interaction.fields.getTextInputValue('name').trim();
                 const time = interaction.fields.getTextInputValue('time').trim();
@@ -1333,7 +1483,7 @@ client.on('interactionCreate', async interaction => {
                 const ev = newEvent({ name: name || 'New Event', time, message: message || null });
                 config.events.push(ev);
                 await persist();
-                return interaction.reply(getEventEditPanel(ev));
+                return interaction.reply(getEventEditPanel(ev, config));
             }
 
             if (id.startsWith('evt:')) {
@@ -1352,17 +1502,18 @@ client.on('interactionCreate', async interaction => {
                     ev.time = time;
                     ev.message = message || null;
                     await persist();
-                    return interaction.update(getEventEditPanel(ev));
+                    return interaction.update(getEventEditPanel(ev, config));
                 }
 
-                if (field === 'setdate') {
+                if (field === 'setdate' || field === 'start_custom') {
                     const date = interaction.fields.getTextInputValue('date').trim();
-                    if (!DATE_REGEX.test(date) || isNaN(Date.parse(date))) {
+                    if (!isValidCalendarDate(date)) {
                         return interaction.reply({ content: `❌ Invalid date \`${date}\`. Use \`YYYY-MM-DD\`.`, flags: MessageFlags.Ephemeral });
                     }
-                    ev.date = date;
-                    await persist();
-                    return interaction.update(getEventEditPanel(ev));
+                    if (field === 'setdate') ev.date = date;
+                    else ev.startDate = date;
+                    persist();
+                    return replyOrUpdate(getEventEditPanel(ev, config));
                 }
             }
         }
@@ -1429,7 +1580,7 @@ client.once(Events.ClientReady, async () => {
     storage.ensureDataDir();
     discordGiftCodeSource = new DiscordGiftCodeSource(client, { channels: [] });
     kingshotWebsiteSource = new KingshotWebsiteSource();
-    
+
     // Initialize Puppeteer-based auto-redeemer
     try {
         await kingshotRedeemer.initialize();
@@ -1437,7 +1588,7 @@ client.once(Events.ClientReady, async () => {
     } catch (error) {
         log("⚠️  Kingshot auto-redeemer initialization failed:", error.message);
     }
-    
+
     startGiftCodeScheduler();
 });
 
@@ -1465,7 +1616,7 @@ client.on('warn', msg => log("⚠️  client warn:", msg));
 process.on('SIGINT', async () => {
     log("🛑 Shutting down...");
     stopGiftCodeScheduler();
-    
+
     // Shutdown Puppeteer browser
     try {
         await kingshotRedeemer.shutdown();
@@ -1473,7 +1624,7 @@ process.on('SIGINT', async () => {
     } catch (error) {
         log("⚠️  Error shutting down auto-redeemer:", error.message);
     }
-    
+
     client.destroy();
     process.exit(0);
 });
